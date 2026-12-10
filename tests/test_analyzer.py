@@ -12,9 +12,15 @@ def test_full_pipeline_analysis():
     assert "summary" in report
     assert "incidents" in report
     assert "timeline" in report
+    assert "component_stats" in report
+    assert "logs" in report
     assert "top_templates" in report
 
     assert report["summary"]["total_logs"] == 35
+    assert len(report["logs"]) == 35
+    assert len(report["component_stats"]) >= 1
+    assert "max_zscore" in report["timeline"][0]
+    assert "iforest_score" in report["timeline"][0]
     assert report["summary"]["flagged_windows"] >= 1
     assert len(report["incidents"]) >= 1
 

@@ -124,9 +124,76 @@ class LogAnalysisPipeline:
                     "errors": int(row.get("error_count", 0)),
                     "criticals": int(row.get("critical_count", 0)),
                     "warnings": int(row.get("warning_count", 0)),
+                    "rare_events": int(row.get("rare_events", 0)),
+                    "error_ratio": float(row.get("error_ratio", 0.0)),
                     "is_anomaly": bool(row.get("is_anomaly", False)),
                     "severity": str(row.get("severity", "NORMAL")),
+                    "detector_votes": int(row.get("detector_votes", 0)),
+                    "rule_anomaly": bool(row.get("rule_anomaly", False)),
+                    "zscore_anomaly": bool(row.get("zscore_anomaly", False)),
+                    "iforest_anomaly": bool(row.get("iforest_anomaly", False)),
+                    "max_zscore": float(row.get("max_zscore", 0.0)),
+                    "iforest_score": float(row.get("iforest_score", 0.0)),
                 })
+
+        # Service / component breakdown
+        component_stats = []
+        if not df_templated.empty and "component" in df_templated.columns:
+            comp_grouped = (
+                df_templated.assign(
+                    is_crit=(df_templated["level"] == "CRITICAL").astype(int),
+                    is_err=(df_templated["level"] == "ERROR").astype(int),
+                    is_warn=(df_templated["level"] == "WARNING").astype(int),
+                    is_info=(df_templated["level"] == "INFO").astype(int),
+                )
+                .groupby("component", as_index=False)
+                .agg(
+                    total=("message", "count"),
+                    critical=("is_crit", "sum"),
+                    error=("is_err", "sum"),
+                    warning=("is_warn", "sum"),
+                    info=("is_info", "sum"),
+                )
+            )
+            comp_grouped["issues"] = comp_grouped["critical"] + comp_grouped["error"]
+            comp_grouped = comp_grouped.sort_values(
+                by=["issues", "total"], ascending=[False, False]
+            ).head(10)
+            for _, crow in comp_grouped.iterrows():
+                component_stats.append({
+                    "component": str(crow["component"]),
+                    "total": int(crow["total"]),
+                    "critical": int(crow["critical"]),
+                    "error": int(crow["error"]),
+                    "warning": int(crow["warning"]),
+                    "info": int(crow["info"]),
+                })
+
+        # Sampled / prioritized logs for interactive Log Explorer (max 500 rows)
+        max_explorer_logs = 500
+        if len(df_templated) <= max_explorer_logs:
+            explorer_df = df_templated
+        else:
+            severe_df = df_templated[df_templated["level"].isin(["CRITICAL", "ERROR", "WARNING"])]
+            if len(severe_df) >= max_explorer_logs:
+                explorer_df = severe_df.head(max_explorer_logs)
+            else:
+                remaining = max_explorer_logs - len(severe_df)
+                normal_df = df_templated[~df_templated["level"].isin(["CRITICAL", "ERROR", "WARNING"])].head(remaining)
+                explorer_df = pd.concat([severe_df, normal_df]).sort_values(by="timestamp")
+
+        logs_preview = []
+        for _, lrow in explorer_df.iterrows():
+            ts_val = lrow.get("timestamp")
+            ts_str = ts_val.strftime("%Y-%m-%d %H:%M:%S") if hasattr(ts_val, "strftime") else str(ts_val)
+            logs_preview.append({
+                "timestamp": ts_str,
+                "level": str(lrow.get("level", "INFO")),
+                "component": str(lrow.get("component", "system")),
+                "event_id": str(lrow.get("event_id", "")),
+                "is_rare": bool(lrow.get("is_rare_event", False)),
+                "message": str(lrow.get("message", "")),
+            })
 
         duration_sec = round((datetime.now() - start_time).total_seconds(), 2)
 
@@ -153,6 +220,8 @@ class LogAnalysisPipeline:
             },
             "incidents": incidents,
             "timeline": timeline,
+            "component_stats": component_stats,
+            "logs": logs_preview,
             "top_templates": template_catalog.head(10).to_dict(orient="records"),
         }
 
