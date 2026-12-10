@@ -1,163 +1,149 @@
 import React from 'react';
-import SectionEyebrow from '../components/SectionEyebrow';
-import {
-  ArrowLeft,
-  Clock,
-  Download,
-  AlertOctagon,
-  CheckCircle,
-  Terminal,
-  ShieldAlert,
-  Server
-} from 'lucide-react';
+import { ArrowLeft, Clock, Download, CheckCircle2 } from 'lucide-react';
+
+const SEVERITY_BADGES = {
+  critical: 'bg-red-50 text-red-700 border-red-200',
+  high: 'bg-orange-50 text-orange-700 border-orange-200',
+  medium: 'bg-amber-50 text-amber-700 border-amber-200',
+  low: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+};
 
 export default function ReportPage({ incident, reportId, onBack }) {
   if (!incident) return null;
 
-  const isCrit = incident.severity === 'critical';
-  const isHigh = incident.severity === 'high';
+  const badgeStyle = SEVERITY_BADGES[incident.severity] || SEVERITY_BADGES.low;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8">
-      {/* Return to Desk */}
-      <button
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#595959] hover:text-black mb-6 transition"
-      >
-        <ArrowLeft className="w-3.5 h-3.5 text-[#fa9000]" />
-        <span>Return to Dashboard</span>
-      </button>
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <button
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-colors self-start cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to dashboard</span>
+        </button>
 
-      {/* Incident Lead Article Banner */}
-      <div className="border-b-2 border-black pb-6 mb-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
-          <div className="flex items-center gap-2">
-            {isCrit ? (
-              <span className="bg-[#c31833] text-white text-[11px] font-black px-2 py-0.5 rounded-[2px] uppercase tracking-wider">
-                CRITICAL INVESTIGATION
-              </span>
-            ) : isHigh ? (
-              <span className="bg-[#fa9000] text-black text-[11px] font-black px-2 py-0.5 rounded-[2px] uppercase tracking-wider">
-                HIGH PRIORITY
-              </span>
-            ) : (
-              <span className="bg-black text-white text-[11px] font-black px-2 py-0.5 rounded-[2px] uppercase tracking-wider">
-                FLAGGED ANOMALY
-              </span>
-            )}
-            <span className="text-xs text-[#595959] font-medium uppercase tracking-wide">
-              DOSSIER ID: {incident.incident_id} • CONFIDENCE: {incident.confidence?.toUpperCase()}
-            </span>
-          </div>
+        {reportId && (
+          <a
+            href={`/api/reports/${reportId}/pdf`}
+            download
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-zinc-700 bg-white hover:bg-zinc-100 border border-zinc-200 transition-colors self-start sm:self-auto"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export PDF</span>
+          </a>
+        )}
+      </div>
 
-          {reportId && (
-            <a
-              href={`/api/reports/${reportId}/pdf`}
-              download
-              className="inline-flex items-center gap-2 bg-black hover:bg-[#333333] text-white text-xs font-normal px-4 py-2 rounded-[18px] transition"
-            >
-              <Download className="w-3.5 h-3.5 text-[#fa9000]" />
-              <span>Export Incident PDF</span>
-            </a>
-          )}
+      {/* Incident Header Card */}
+      <div className="bg-white border border-zinc-200 rounded-xl p-6">
+        <div className="flex items-center gap-2.5 flex-wrap mb-2">
+          <span
+            className={`px-2 py-0.5 rounded text-[11px] font-medium uppercase border ${badgeStyle}`}
+          >
+            {incident.severity}
+          </span>
+          <span className="font-mono text-xs text-zinc-500">{incident.incident_id}</span>
+          <span className="text-zinc-300">•</span>
+          <span className="text-xs text-zinc-500 capitalize">
+            Confidence: <strong className="font-medium text-zinc-800">{incident.confidence}</strong>
+          </span>
         </div>
 
-        <h1 className="text-3xl md:text-5xl font-bold text-black tracking-tight leading-tight mb-2">
+        <h1 className="text-xl sm:text-2xl font-semibold text-zinc-900 tracking-tight">
           {incident.title}
         </h1>
 
-        <div className="flex items-center gap-2 text-xs text-[#595959]">
-          <Clock className="w-3.5 h-3.5 text-[#fa9000]" />
-          <span>Observed Window: <strong>{incident.time_window}</strong></span>
+        <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-mono mt-2">
+          <Clock className="w-3.5 h-3.5 text-zinc-400" />
+          <span>{incident.time_window}</span>
         </div>
-      </div>
 
-      {/* Metrics Row (Flat white with hairline rules) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 border border-[#d8d8d8] p-4 mb-8 bg-[#f0f0f0] divide-x divide-[#d8d8d8]">
-        <div className="px-3">
-          <div className="text-[11px] font-bold text-[#595959] uppercase tracking-wider">Window Volume</div>
-          <div className="text-2xl font-bold text-black mt-0.5">{incident.metrics?.total_logs || 0}</div>
-        </div>
-        <div className="px-3">
-          <div className="text-[11px] font-bold text-[#595959] uppercase tracking-wider">Observed Errors</div>
-          <div className="text-2xl font-bold text-[#c31833] mt-0.5">{incident.metrics?.error_count || 0}</div>
-        </div>
-        <div className="px-3">
-          <div className="text-[11px] font-bold text-[#595959] uppercase tracking-wider">Critical Crashes</div>
-          <div className="text-2xl font-bold text-[#c31833] mt-0.5">{incident.metrics?.critical_count || 0}</div>
-        </div>
-        <div className="px-3">
-          <div className="text-[11px] font-bold text-[#595959] uppercase tracking-wider">Warnings Recorded</div>
-          <div className="text-2xl font-bold text-black mt-0.5">{incident.metrics?.warning_count || 0}</div>
-        </div>
-      </div>
-
-      {/* Grid: 2 Columns */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-        {/* Left Column (2 Cols) */}
-        <div className="lg:col-span-2 space-y-8">
-          {/* AI Root Cause Section */}
+        {/* Metrics Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-5 border-t border-zinc-100">
           <div>
-            <SectionEyebrow label="AI SRE ROOT CAUSE DIAGNOSIS" />
-            <div className="border-l-2 border-[#fa9000] pl-4 py-1 mb-4">
-              <h3 className="text-lg font-bold text-black mb-1">
-                Probable Technical Failure
-              </h3>
-              <p className="text-base text-[#333333] leading-relaxed">
+            <div className="text-xs text-zinc-500">Window logs</div>
+            <div className="text-lg font-semibold text-zinc-900 tabular-nums mt-0.5">
+              {incident.metrics?.total_logs || 0}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-zinc-500">Errors</div>
+            <div className="text-lg font-semibold text-red-600 tabular-nums mt-0.5">
+              {incident.metrics?.error_count || 0}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-zinc-500">Critical</div>
+            <div className="text-lg font-semibold text-red-700 tabular-nums mt-0.5">
+              {incident.metrics?.critical_count || 0}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-zinc-500">Warnings</div>
+            <div className="text-lg font-semibold text-amber-600 tabular-nums mt-0.5">
+              {incident.metrics?.warning_count || 0}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left 2 cols: Root Cause & Actions */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+            <h2 className="text-sm font-medium text-zinc-900">Root-cause analysis</h2>
+            <div>
+              <div className="text-xs font-medium text-zinc-500 mb-1">Probable root cause</div>
+              <p className="text-sm text-zinc-900 leading-relaxed">
                 {incident.probable_root_cause}
               </p>
             </div>
-
-            <div className="bg-white border border-[#d8d8d8] p-5">
-              <h4 className="text-xs font-bold text-[#595959] uppercase tracking-wider mb-2">
-                Diagnostic Narrative & Technical Context
-              </h4>
-              <p className="text-sm text-[#333333] leading-relaxed">
-                {incident.explanation}
-              </p>
+            <div className="pt-3 border-t border-zinc-100">
+              <div className="text-xs font-medium text-zinc-500 mb-1">Explanation</div>
+              <p className="text-xs text-zinc-600 leading-relaxed">{incident.explanation}</p>
             </div>
           </div>
 
-          {/* Corrective Actions */}
           {incident.recommended_actions && incident.recommended_actions.length > 0 && (
-            <div>
-              <SectionEyebrow label="RECOMMENDED CORRECTIVE PROTOCOLS" />
-              <div className="border border-[#d8d8d8] divide-y divide-[#d8d8d8] bg-white">
+            <div className="bg-white border border-zinc-200 rounded-xl p-6">
+              <h2 className="text-sm font-medium text-zinc-900 mb-4">Recommended actions</h2>
+              <ul className="space-y-2.5">
                 {incident.recommended_actions.map((act, i) => (
-                  <div key={i} className="p-4 flex items-start gap-3">
-                    <span className="w-5 h-5 rounded-full bg-black text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
-                      {i + 1}
-                    </span>
-                    <span className="text-sm text-[#000000] leading-snug">{act}</span>
-                  </div>
+                  <li
+                    key={i}
+                    className="flex items-start gap-2.5 text-xs text-zinc-700 leading-relaxed"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{act}</span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
         </div>
 
-        {/* Right Rail: Evidence & Traces */}
-        <div className="lg:border-l lg:border-[#d8d8d8] lg:pl-6 space-y-8">
-          {/* Machine Learning Evidence */}
-          <div>
-            <SectionEyebrow label="DETECTION EVIDENCE" />
-            <div className="bg-[#f0f0f0] p-4 border border-[#d8d8d8]">
-              <span className="text-[11px] font-bold text-[#595959] uppercase block mb-1">
-                Consensus Triggers (Rule + Z-Score + Isolation Forest)
-              </span>
-              <p className="font-mono text-xs text-[#000000] leading-relaxed">
-                {incident.detector_triggers || 'Consensus outlier detection.'}
-              </p>
-            </div>
+        {/* Right col: Detection Triggers & Raw Logs */}
+        <div className="space-y-6">
+          <div className="bg-white border border-zinc-200 rounded-xl p-5">
+            <h2 className="text-sm font-medium text-zinc-900 mb-2">Detection triggers</h2>
+            <p className="font-mono text-xs text-zinc-600 leading-relaxed break-words">
+              {incident.detector_triggers || 'Ensemble consensus trigger'}
+            </p>
           </div>
 
-          {/* Log Evidence */}
           {incident.sample_logs && incident.sample_logs.length > 0 && (
-            <div>
-              <SectionEyebrow label="SUSPICIOUS LOG TELEMETRY" />
-              <div className="bg-[#181818] p-4 text-[#dddddd] font-mono text-[11px] border border-[#333333] max-h-80 overflow-y-auto space-y-1.5 rounded-[2px]">
+            <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-zinc-200">
+                <h2 className="text-sm font-medium text-zinc-900">Sample log lines</h2>
+              </div>
+              <div className="bg-zinc-950 text-zinc-200 p-4 font-mono text-[11px] max-h-80 overflow-y-auto space-y-1.5">
                 {incident.sample_logs.map((log, i) => (
-                  <div key={i} className="leading-snug break-all pb-1 border-b border-[#323232]">
+                  <div key={i} className="leading-relaxed break-all text-zinc-300">
+                    <span className="text-zinc-600 select-none mr-2">{i + 1}</span>
                     {log}
                   </div>
                 ))}
