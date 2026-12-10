@@ -17,6 +17,8 @@ from backend.database import (
     get_report,
 )
 from backend.pipeline.analyzer import LogAnalysisPipeline
+from backend.pipeline.parser import parse_log_file
+from backend.pipeline.preprocessing import LogTemplateExtractor
 from backend.report_generator import generate_pdf_report
 
 UPLOAD_DIR = Path("data/uploads")
@@ -146,6 +148,44 @@ async def download_report_pdf(report_id: str):
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={fname}"},
     )
+
+
+@app.get("/api/replay/{file_id}")
+async def get_replay_events(file_id: str, limit: int = 1000):
+    """Return chronological parsed & templated log events for live stream replay."""
+    upload_record = get_upload(file_id)
+    if not upload_record:
+        raise HTTPException(status_code=404, detail="Uploaded file ID not found.")
+
+    file_path = Path(upload_record["stored_path"])
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Underlying log file missing from disk.")
+
+    df_raw = parse_log_file(file_path)
+    if df_raw.empty:
+        return {"filename": upload_record["original_filename"], "total": 0, "events": []}
+
+    extractor = LogTemplateExtractor(rare_threshold=0.05)
+    df_templated = extractor.fit_transform(df_raw).head(limit)
+
+    events = []
+    for _, row in df_templated.iterrows():
+        ts_val = row.get("timestamp")
+        ts_str = ts_val.strftime("%H:%M:%S") if hasattr(ts_val, "strftime") else str(ts_val)
+        events.append({
+            "timestamp": ts_str,
+            "level": str(row.get("level", "INFO")),
+            "component": str(row.get("component", "system")),
+            "event_id": str(row.get("event_id", "")),
+            "is_rare": bool(row.get("is_rare_event", False)),
+            "message": str(row.get("message", "")),
+        })
+
+    return {
+        "filename": upload_record["original_filename"],
+        "total": len(df_raw),
+        "events": events,
+    }
 
 
 # Serve React production build if available (single unified Render deployment)

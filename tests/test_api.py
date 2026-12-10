@@ -51,3 +51,11 @@ def test_upload_and_analyze_flow():
     assert resp_pdf.status_code == 200
     assert resp_pdf.headers["content-type"] == "application/pdf"
     assert len(resp_pdf.content) > 1000  # PDF generated with valid binary data
+
+    # 6. Test Log Replay endpoint
+    resp_replay = client.get(f"/api/replay/{file_id}")
+    assert resp_replay.status_code == 200
+    replay_data = resp_replay.json()
+    assert replay_data["total"] == 35
+    assert len(replay_data["events"]) == 35
+    assert "event_id" in replay_data["events"][0]
