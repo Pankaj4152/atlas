@@ -39,28 +39,38 @@ Log File (.log / .txt / .csv / HDFS / BGL / Apache / Nginx / JSON / Syslog)
 
 ## 2. Quantitative Evaluation & Benchmark Results
 
-Evaluated on `sample_logs/production_server_large.log` (5,000 logs, 63 1-minute windows). Ground truth is derived from injected failure intervals in the synthetic dataset; real-world generalization depends on independent labeled benchmarks (HDFS/BGL).
+Evaluated against **independent ground truth** (zero rule-derived labels and zero train/test preprocessing leakage):
+- **Synthetic Dataset:** `sample_logs/production_server_large.log` (5,000 logs, 63 1-minute windows) evaluated against the independent injected failure manifest `sample_logs/production_server_ground_truth.json` (10 anomalous, 53 normal windows).
+- **Real-World Dataset:** `sample_logs/BGL_2k.log` (2,000 logs) evaluated against independent per-line BGL alert tags (`-` = normal vs alert tag != `-` = anomalous).
 
-| Model / Approach | Precision | Recall | F1-Score | False Positive Rate | Latency |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Rule-Based (Baseline)** | 0.250 | 1.000 | 0.400 | 37.5% | 6.65 ms |
-| **Z-Score (Statistical)** | 0.875 | 1.000 | 0.9333 | 1.8% | 3.78 ms |
-| **Isolation Forest (All Features)** | 1.000 | 0.1429 | 0.250 | 0.0% | 457.03 ms |
-| **Hybrid Consensus Ensemble** | 1.000 | 1.000 | 1.000 | 0.0% | 874.87 ms |
-| **Baseline-Trained Ensemble (Last 60% Split)** | 0.800 | 1.000 | 0.8889 | 2.9% | 161.43 ms |
+| Model / Approach | Precision | Recall | F1-Score | FPR | Latency | TP | FP | FN | TN |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Rule-Based (Baseline)** | 0.2500 | 0.7000 | 0.3684 | 39.6% | 5.08 ms | 7 | 21 | 3 | 32 |
+| **Z-Score (Statistical)** | 1.0000 | 0.7000 | 0.8235 | 0.0% | 2.88 ms | 7 | 0 | 3 | 53 |
+| **Isolation Forest (All Features)** | 1.0000 | 0.1000 | 0.1818 | 0.0% | 201.56 ms | 1 | 0 | 9 | 53 |
+| **Isolation Forest (No Drain3 Ablation)** | 1.0000 | 0.1000 | 0.1818 | 0.0% | 225.43 ms | 1 | 0 | 9 | 53 |
+| **Consensus Ensemble (2-of-3 / Crit)** | 1.0000 | 0.7000 | 0.8235 | 0.0% | 313.72 ms | 7 | 0 | 3 | 53 |
+| **Weighted Ensemble (0.25/0.25/0.50 ≥ 0.70)** | 1.0000 | 0.4000 | 0.5714 | 0.0% | 348.55 ms | 4 | 0 | 6 | 53 |
+| **Zero-Leakage Baseline Ensemble (Test Split)** | 1.0000 | 0.5714 | 0.7273 | 0.0% | 387.05 ms | 4 | 0 | 3 | 32 |
+| **Hybrid Consensus on Real `BGL_2k.log`** | 0.4325 | 1.0000 | 0.6039 | 13.1% | 1889.52 ms | 125 | 164 | 0 | 1091 |
 
-Full confusion matrix and Drain3 ablation results are stored in [evaluation_results/benchmark_summary.md](file:///d:/Pankaj/atlas/evaluation_results/benchmark_summary.md) and viewable live in the app's **Benchmarks** tab.
+> **Why Recall = 0.70 on `production_server_large.log`:** The 3 missed windows (`FN = 3`) are the `memory_gc_strain` intervals (minutes 27–29), which log `WARN`/`INFO` messages without `ERROR` or `CRITICAL` events — demonstrating a realistic boundary between error-centric detectors and resource-warning telemetry.
+
+Full confusion matrix and Drain3 ablation results are stored in [evaluation_results/benchmark_summary.md](evaluation_results/benchmark_summary.md) and viewable live in the app's **Benchmarks** tab.
 
 ---
 
-## 3. Core Capabilities
+## 3. Core Capabilities & Deliverables
 
 - **Multi-Format Parsing & Quality Report**: Standard app logs, HDFS, BGL (normal & anomalous), Apache/Nginx, Syslog, JSON-lines, CSV, and multiline stack-trace grouping with `parse_success_rate`, `detected_format`, `missing_timestamps`, and `unknown_severity`.
 - **Retrospective & Baseline-Trained ML Modes**: Fit and persist healthy baselines via `joblib` (`POST /api/baselines`) and evaluate unseen logs against them.
-- **Incident Correlation & Grounded Diagnosis**: Merges multi-minute outages into single correlated incidents with `[log_id]` evidence tags, `diagnosis_source`, response caching, and interactive **Ask AI** follow-up Q&A.
-- **Before / After Deployment Comparison**: Compares normalized error rates, incident deltas, and newly introduced Drain3 templates (`POST /api/compare`).
+- **Incident Correlation & Grounded Diagnosis**: Merges contiguous anomalous windows into single correlated incidents with `[log_id]` evidence tags, `diagnosis_source`, response caching, and interactive **Ask AI** follow-up Q&A.
+- **Before / After Deployment Comparison**: Compares complete template catalogs, normalized error rates, errors per window, and incident deltas (`POST /api/compare`).
 - **Historical Log Replay**: Plays back uploaded logs chronologically at `1×`–`10×` speed with heuristic sliding-window alerts.
-- **Privacy & Export**: Redacts emails, Bearer/JWT tokens, and secret key-value pairs before LLM calls, exports ReportLab PDFs, and supports report deletion.
+- **Privacy & Export**: Redacts emails, Bearer/JWT tokens, and secret key-value pairs before LLM calls, exports ReportLab PDFs (sample: [evaluation_results/anomaly_report_REP-1c5519f2.pdf](evaluation_results/anomaly_report_REP-1c5519f2.pdf)), and supports report deletion.
+- **Project Report & Presentation**:
+  - [Atlas_Minor_Project_Report.pdf](Atlas_Minor_Project_Report.pdf)
+  - [Atlas_Minor_Project_Presentation.pptx](Atlas_Minor_Project_Presentation.pptx)
 
 ---
 
