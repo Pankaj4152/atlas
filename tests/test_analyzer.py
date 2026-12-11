@@ -9,6 +9,7 @@ def test_full_pipeline_analysis():
     report = pipeline.analyze_file(sample_file)
 
     assert "file_info" in report
+    assert "parsing_quality" in report
     assert "llm_telemetry" in report
     assert "summary" in report
     assert "incidents" in report

@@ -50,6 +50,7 @@ export default function DashboardPage({ reportId, reportData, onSelectIncident, 
 
   const summary = reportData?.summary || {};
   const fileInfo = reportData?.file_info || {};
+  const parsingQuality = reportData?.parsing_quality || null;
   const llmTelemetry = reportData?.llm_telemetry || null;
   const incidents = reportData?.incidents || [];
   const topTemplates = reportData?.top_templates || [];
@@ -217,18 +218,37 @@ export default function DashboardPage({ reportId, reportData, onSelectIncident, 
             </div>
           </div>
 
-          {llmTelemetry && (
-            <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-zinc-600">
-                <span className="font-medium text-zinc-900">LLM Efficiency & Privacy:</span>
-                <span className="tabular-nums">
-                  <strong className="text-emerald-700 font-semibold">{llmTelemetry.tokens_saved_pct}%</strong> tokens saved
-                  ({llmTelemetry.estimated_llm_tokens.toLocaleString()} sent vs {llmTelemetry.estimated_raw_tokens.toLocaleString()} raw)
-                </span>
-              </div>
-              <div className="text-zinc-500 tabular-nums font-mono">
-                PII / secrets redacted: <strong className="text-zinc-900">{llmTelemetry.pii_redacted_count}</strong>
-              </div>
+          {(parsingQuality || llmTelemetry) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+              {parsingQuality && (
+                <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-zinc-600">
+                    <span className="font-medium text-zinc-900">Parsing quality:</span>
+                    <span className="tabular-nums">
+                      <strong className="text-zinc-900 font-semibold">{parsingQuality.parse_success_rate}%</strong> parsed
+                      ({parsingQuality.unrecognized_records} unrecognized)
+                    </span>
+                  </div>
+                  <div className="text-zinc-500 font-mono text-[11px] tabular-nums">
+                    Format: <strong className="text-zinc-800">{parsingQuality.detected_format}</strong> · Missing TS: {parsingQuality.missing_timestamps} · Unknown lvl: {parsingQuality.unknown_severity}
+                  </div>
+                </div>
+              )}
+
+              {llmTelemetry && (
+                <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-zinc-600">
+                    <span className="font-medium text-zinc-900">LLM efficiency & privacy:</span>
+                    <span className="tabular-nums">
+                      <strong className="text-emerald-700 font-semibold">{llmTelemetry.tokens_saved_pct}%</strong> est. saved
+                      ({llmTelemetry.estimated_llm_tokens.toLocaleString()} / {llmTelemetry.estimated_raw_tokens.toLocaleString()})
+                    </span>
+                  </div>
+                  <div className="text-zinc-500 tabular-nums font-mono text-[11px]">
+                    PII redacted: <strong className="text-zinc-900">{llmTelemetry.pii_redacted_count}</strong>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

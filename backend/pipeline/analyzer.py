@@ -54,6 +54,7 @@ class LogAnalysisPipeline:
         # Step 1: Parse logs
         df_raw = parse_log_file(path)
         total_logs = len(df_raw)
+        parsing_quality = df_raw.attrs.get("parsing_quality", {})
 
         if total_logs == 0:
             return {
@@ -63,6 +64,7 @@ class LogAnalysisPipeline:
                     "analyzed_at": datetime.now().isoformat(),
                     "duration_seconds": 0.0,
                 },
+                "parsing_quality": parsing_quality,
                 "summary": {
                     "total_logs": 0,
                     "total_windows": 0,
@@ -221,6 +223,7 @@ class LogAnalysisPipeline:
                 "analyzed_at": datetime.now().isoformat(),
                 "duration_seconds": duration_sec,
             },
+            "parsing_quality": parsing_quality,
             "llm_telemetry": {
                 "estimated_raw_tokens": est_raw_tokens,
                 "estimated_llm_tokens": est_llm_tokens,
@@ -239,6 +242,7 @@ class LogAnalysisPipeline:
                     "WARNING": int(level_counts.get("WARNING", 0)),
                     "INFO": int(level_counts.get("INFO", 0)),
                     "DEBUG": int(level_counts.get("DEBUG", 0)),
+                    "UNKNOWN": int(level_counts.get("UNKNOWN", 0)),
                 },
             },
             "incidents": incidents,
