@@ -83,3 +83,24 @@ def test_ask_followup_fallback():
     }
     ans = analyzer.ask_followup(incident, "How do I fix this?")
     assert "Increase max_connections" in ans
+
+
+def test_correlator_merges_adjacent_windows(tmp_path):
+    from backend.pipeline.analyzer import LogAnalysisPipeline
+
+    log_file = tmp_path / "outage.log"
+    # 2 consecutive minutes (10:02 and 10:03) with db pool errors + 10:00-10:01 healthy
+    log_file.write_text(
+        "2026-11-18 10:00:01 INFO [api] Request ok\n"
+        "2026-11-18 10:01:01 INFO [api] Request ok\n"
+        "2026-11-18 10:02:10 CRITICAL [db] Connection pool exhausted\n"
+        "2026-11-18 10:03:10 CRITICAL [db] Connection pool exhausted\n"
+        "2026-11-18 10:04:10 INFO [api] Recovered\n",
+        encoding="utf-8",
+    )
+    report = LogAnalysisPipeline(window_size="1min").analyze_file(log_file)
+    # 2 adjacent anomalous windows should correlate into 1 incident
+    assert report["summary"]["flagged_windows"] == 2
+    assert len(report["incidents"]) == 1
+    assert report["incidents"][0]["window_count"] == 2
+    assert "db" in report["incidents"][0]["affected_services"]

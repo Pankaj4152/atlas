@@ -109,9 +109,18 @@ export default function ReportPage({ incident, reportId, onBack }) {
           {incident.title}
         </h1>
 
-        <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-mono mt-2">
+        <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-mono mt-2 flex-wrap">
           <Clock className="w-3.5 h-3.5 text-zinc-400" />
           <span>{incident.time_window}</span>
+          {incident.window_count > 1 && (
+            <span className="text-zinc-400">({incident.window_count} correlated windows)</span>
+          )}
+          {incident.affected_services && incident.affected_services.length > 0 && (
+            <>
+              <span className="text-zinc-300">•</span>
+              <span>Services: {incident.affected_services.join(', ')}</span>
+            </>
+          )}
         </div>
 
         {/* Metrics Strip */}
@@ -159,6 +168,35 @@ export default function ReportPage({ incident, reportId, onBack }) {
               <div className="text-xs font-medium text-zinc-500 mb-1">Explanation</div>
               <p className="text-xs text-zinc-600 leading-relaxed">{incident.explanation}</p>
             </div>
+            {incident.observed_symptoms && incident.observed_symptoms.length > 0 && (
+              <div className="pt-3 border-t border-zinc-100">
+                <div className="text-xs font-medium text-zinc-500 mb-1.5">Observed symptoms</div>
+                <ul className="list-disc list-inside space-y-1 text-xs text-zinc-700">
+                  {incident.observed_symptoms.map((sym, i) => (
+                    <li key={i}>{sym}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {incident.supporting_evidence_ids && incident.supporting_evidence_ids.length > 0 && (
+              <div className="pt-3 border-t border-zinc-100 flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-medium text-zinc-500 mr-1">Evidence IDs:</span>
+                {incident.supporting_evidence_ids.map((eid) => (
+                  <span
+                    key={eid}
+                    className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[11px]"
+                  >
+                    {eid}
+                  </span>
+                ))}
+              </div>
+            )}
+            {incident.missing_information && incident.missing_information.length > 0 && (
+              <div className="pt-3 border-t border-zinc-100 text-xs text-amber-700">
+                <span className="font-medium">Missing telemetry:</span>{' '}
+                {incident.missing_information.join('; ')}
+              </div>
+            )}
           </div>
 
           {incident.recommended_actions && incident.recommended_actions.length > 0 && (

@@ -29,6 +29,8 @@ def test_full_pipeline_analysis():
     incident = report["incidents"][0]
     assert incident["severity"] == "critical"
     assert incident["diagnosis_source"] in ("gemini", "openai", "fallback")
+    assert len(incident["observed_symptoms"]) >= 1
+    assert len(incident["supporting_evidence_ids"]) >= 1
     assert len(incident["recommended_actions"]) >= 3
     assert len(incident["sample_logs"]) > 0
 

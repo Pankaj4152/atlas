@@ -10,14 +10,21 @@ class AnomalyContext(BaseModel):
     """Data payload compiled by the pipeline and fed into the LLM."""
     incident_id: str
     time_window: str
+    duration_label: str = "1min"
+    window_count: int = 1
     severity_hint: str
     total_logs: int
     error_count: int
     critical_count: int
     warning_count: int
+    baseline_error_rate: float = 0.0
+    observed_error_rate: float = 0.0
+    affected_services: List[str] = Field(default_factory=list)
     detector_summary: str
     top_templates: List[str]
     sample_raw_logs: List[str]
+    surrounding_context_logs: List[str] = Field(default_factory=list)
+    evidence_ids: List[str] = Field(default_factory=list)
     redaction_count: int = 0
 
 
@@ -38,6 +45,26 @@ class LLMAnalysisResult(BaseModel):
     )
     recommended_actions: List[str] = Field(
         description="Concrete, actionable troubleshooting steps"
+    )
+    observed_symptoms: List[str] = Field(
+        default_factory=list,
+        description="Concrete symptoms observed directly in the supplied logs",
+    )
+    alternative_causes: List[str] = Field(
+        default_factory=list,
+        description="Alternative plausible causes given the evidence",
+    )
+    supporting_evidence_ids: List[str] = Field(
+        default_factory=list,
+        description="Log IDs (e.g. L00042) supporting the diagnosis",
+    )
+    affected_services: List[str] = Field(
+        default_factory=list,
+        description="Services/components impacted during the incident",
+    )
+    missing_information: List[str] = Field(
+        default_factory=list,
+        description="Additional telemetry or logs needed if evidence is incomplete",
     )
     diagnosis_source: str = Field(
         default="fallback",
