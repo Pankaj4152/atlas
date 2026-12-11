@@ -21,6 +21,7 @@ from backend.pipeline.feature_extraction import extract_window_features
 from backend.detectors.ensemble import EnsembleDetector
 from backend.llm.context_builder import build_anomaly_contexts
 from backend.llm.client import LLMAnalyzer
+from backend.llm.sanitizer import sanitize_logs
 
 
 class LogAnalysisPipeline:
@@ -88,8 +89,22 @@ class LogAnalysisPipeline:
         # Step 5: Compile anomalous contexts and query LLM
         anomaly_contexts = build_anomaly_contexts(df_templated, detected_df)
         incidents = []
+        total_llm_chars = 0
+        total_pii_redacted = 0
 
         for ctx in anomaly_contexts:
+            _, redactions = sanitize_logs(ctx.sample_raw_logs)
+            # Count redactions from raw window logs before sanitization by checking markers
+            redacted_markers = sum(
+                line.count("<REDACTED_EMAIL>")
+                + line.count("<REDACTED_TOKEN>")
+                + line.count("<REDACTED_JWT>")
+                + line.count("<REDACTED_SECRET>")
+                for line in ctx.sample_raw_logs
+            )
+            total_pii_redacted += redacted_markers + redactions
+            total_llm_chars += sum(len(line) for line in ctx.sample_raw_logs) + len(ctx.detector_summary) + 250
+
             llm_result = self.llm_analyzer.analyze(ctx)
             incidents.append({
                 "incident_id": ctx.incident_id,
@@ -197,12 +212,23 @@ class LogAnalysisPipeline:
 
         duration_sec = round((datetime.now() - start_time).total_seconds(), 2)
 
+        raw_chars = int(df_raw["raw"].astype(str).str.len().sum()) if "raw" in df_raw.columns else 0
+        est_raw_tokens = max(raw_chars // 4, 1)
+        est_llm_tokens = total_llm_chars // 4
+        tokens_saved_pct = round(max(0.0, (1.0 - (est_llm_tokens / est_raw_tokens)) * 100.0), 1)
+
         report = {
             "file_info": {
                 "file_name": path.name,
                 "file_size_kb": round(path.stat().st_size / 1024, 2),
                 "analyzed_at": datetime.now().isoformat(),
                 "duration_seconds": duration_sec,
+            },
+            "llm_telemetry": {
+                "estimated_raw_tokens": est_raw_tokens,
+                "estimated_llm_tokens": est_llm_tokens,
+                "tokens_saved_pct": tokens_saved_pct,
+                "pii_redacted_count": total_pii_redacted,
             },
             "summary": {
                 "total_logs": total_logs,

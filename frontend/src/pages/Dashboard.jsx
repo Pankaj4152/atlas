@@ -50,6 +50,7 @@ export default function DashboardPage({ reportId, reportData, onSelectIncident, 
 
   const summary = reportData?.summary || {};
   const fileInfo = reportData?.file_info || {};
+  const llmTelemetry = reportData?.llm_telemetry || null;
   const incidents = reportData?.incidents || [];
   const topTemplates = reportData?.top_templates || [];
   const componentStats = reportData?.component_stats || [];
@@ -215,6 +216,21 @@ export default function DashboardPage({ reportId, reportData, onSelectIncident, 
               <div className="text-xs text-zinc-400 mt-1">Diagnosed by pipeline</div>
             </div>
           </div>
+
+          {llmTelemetry && (
+            <div className="bg-white border border-zinc-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-zinc-600">
+                <span className="font-medium text-zinc-900">LLM Efficiency & Privacy:</span>
+                <span className="tabular-nums">
+                  <strong className="text-emerald-700 font-semibold">{llmTelemetry.tokens_saved_pct}%</strong> tokens saved
+                  ({llmTelemetry.estimated_llm_tokens.toLocaleString()} sent vs {llmTelemetry.estimated_raw_tokens.toLocaleString()} raw)
+                </span>
+              </div>
+              <div className="text-zinc-500 tabular-nums font-mono">
+                PII / secrets redacted: <strong className="text-zinc-900">{llmTelemetry.pii_redacted_count}</strong>
+              </div>
+            </div>
+          )}
 
           {/* Primary Charts: Volume Timeline & Severity Distribution */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -4,9 +4,10 @@ Extracts anomalous time windows, filters relevant raw logs, and builds
 structured payloads for LLM root-cause analysis.
 """
 
-from typing import List
+from typing import List, Tuple
 import pandas as pd
 from backend.llm.schemas import AnomalyContext
+from backend.llm.sanitizer import sanitize_logs
 
 
 def build_anomaly_contexts(
@@ -46,6 +47,9 @@ def build_anomaly_contexts(
         if "template" in window_logs.columns:
             top_templates = window_logs["template"].value_counts().head(5).index.tolist()
 
+        # Redact PII and secrets before passing logs to LLM
+        sanitized_logs, _ = sanitize_logs(sample_logs)
+
         incident_id = f"INC-{len(contexts) + 1:03d}"
         time_str = f"{win_start.strftime('%Y-%m-%d %H:%M:%S')} to {win_end.strftime('%H:%M:%S')}"
 
@@ -59,7 +63,7 @@ def build_anomaly_contexts(
             warning_count=int(row.get("warning_count", 0)),
             detector_summary=str(row.get("anomaly_summary", "")),
             top_templates=top_templates,
-            sample_raw_logs=sample_logs,
+            sample_raw_logs=sanitized_logs,
         )
         contexts.append(context)
 

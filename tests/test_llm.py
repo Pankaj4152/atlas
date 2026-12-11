@@ -6,6 +6,7 @@ from backend.pipeline.feature_extraction import extract_window_features
 from backend.detectors.ensemble import EnsembleDetector
 from backend.llm.context_builder import build_anomaly_contexts
 from backend.llm.client import LLMAnalyzer
+from backend.llm.sanitizer import sanitize_log_line, sanitize_logs
 from backend.llm.schemas import AnomalyContext, LLMAnalysisResult
 
 
@@ -53,3 +54,15 @@ def test_llm_analyzer_fallback():
     assert "Database Connection Pool" in result.title or "Database" in result.title
     assert len(result.recommended_actions) >= 3
     assert result.confidence in ["high", "medium", "low"]
+
+
+def test_pii_sanitizer():
+    raw = "User alice@example.com failed auth with Bearer secretToken123 and password=myPass!99"
+    cleaned, count = sanitize_log_line(raw)
+    assert "alice@example.com" not in cleaned
+    assert "secretToken123" not in cleaned
+    assert "myPass!99" not in cleaned
+    assert "<REDACTED_EMAIL>" in cleaned
+    assert "<REDACTED_TOKEN>" in cleaned
+    assert "<REDACTED_SECRET>" in cleaned
+    assert count == 3
