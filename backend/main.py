@@ -176,10 +176,54 @@ async def get_report_by_id(report_id: str):
 
 @app.delete("/api/reports/{report_id}")
 async def delete_report_by_id(report_id: str):
-    """Delete a saved report from SQLite."""
-    if not delete_report(report_id):
+    """Delete a saved report from SQLite and clean up orphaned uploaded log files."""
+    orphan_path = delete_report(report_id)
+    if orphan_path is None:
         raise HTTPException(status_code=404, detail="Report ID not found.")
+    if orphan_path:
+        Path(orphan_path).unlink(missing_ok=True)
     return {"status": "success", "deleted_report_id": report_id}
+
+
+@app.get("/api/reports/{report_id}/logs")
+async def search_report_logs(
+    report_id: str,
+    q: str = "",
+    level: str = "ALL",
+    component: str = "ALL",
+    rare_only: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Server-side filtered and paginated log search for a stored report."""
+    record = get_report(report_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+
+    logs = record["report_data"].get("logs", [])
+    q_low = q.strip().lower()
+    filtered = []
+    for log in logs:
+        if level != "ALL" and log.get("level") != level:
+            continue
+        if component != "ALL" and log.get("component") != component:
+            continue
+        if rare_only and not log.get("is_rare"):
+            continue
+        if q_low:
+            hay = f"{log.get('message', '')} {log.get('component', '')} {log.get('event_id', '')}".lower()
+            if q_low not in hay:
+                continue
+        filtered.append(log)
+
+    safe_limit = min(max(limit, 1), 500)
+    safe_offset = max(offset, 0)
+    return {
+        "total": len(filtered),
+        "limit": safe_limit,
+        "offset": safe_offset,
+        "logs": filtered[safe_offset : safe_offset + safe_limit],
+    }
 
 
 @app.get("/api/reports/{report_id}/pdf")
@@ -339,12 +383,13 @@ async def ask_incident_followup(report_id: str, incident_id: str, payload: AskIn
         raise HTTPException(status_code=404, detail="Incident ID not found in report.")
 
     analyzer = LLMAnalyzer()
-    answer = analyzer.ask_followup(incident, question)
+    answer, actual_source, fallback_reason = analyzer.ask_followup(incident, question)
     return {
         "incident_id": incident_id,
         "question": question,
         "answer": answer,
-        "provider": analyzer.provider,
+        "provider": actual_source,
+        "fallback_reason": fallback_reason,
     }
 
 

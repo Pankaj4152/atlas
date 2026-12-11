@@ -86,7 +86,7 @@ class LogAnalysisPipeline:
             detector = baseline_bundle["detector"]
             known_templates = baseline_bundle.get("known_templates")
             df_templated = extractor.transform(df_raw)
-            template_catalog = extractor.get_template_catalog()
+            template_catalog = extractor.get_template_catalog(use_last_transform=True)
             analysis_mode = "baseline"
             baseline_id = baseline_bundle.get("baseline_id")
         else:
@@ -96,10 +96,11 @@ class LogAnalysisPipeline:
             analysis_mode = "retrospective"
             baseline_id = None
 
-        # Step 3: Extract time-window features
+        # Step 3: Extract time-window features (retain empty gaps when bounded)
         feature_df = extract_window_features(
             df_templated,
             window_size=self.window_size,
+            keep_empty_windows=True,
             known_templates=known_templates,
         )
 
@@ -280,6 +281,7 @@ class LogAnalysisPipeline:
             "component_stats": component_stats,
             "logs": logs_preview,
             "top_templates": template_catalog.head(10).to_dict(orient="records"),
+            "all_templates": template_catalog.to_dict(orient="records"),
         }
 
         if output_json_path:

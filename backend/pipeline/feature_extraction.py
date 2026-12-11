@@ -12,7 +12,10 @@ import numpy as np
 import pandas as pd
 
 LATENCY_RE = re.compile(r"(?:latency[=:]\s*|in\s+|after\s+)(\d+(?:\.\d+)?)\s*ms\b", re.IGNORECASE)
-HTTP_5XX_RE = re.compile(r"\bHTTP\s+5\d{2}\b|\b50[0234]\b", re.IGNORECASE)
+HTTP_5XX_RE = re.compile(
+    r"(?:\bHTTP(?:/\d(?:\.\d)?)?\s+5\d{2}\b|\bstatus[=:]\s*5\d{2}\b|\b->\s*HTTP\s+5\d{2}\b)",
+    re.IGNORECASE,
+)
 
 FEATURE_COLUMNS: List[str] = [
     "total_logs",

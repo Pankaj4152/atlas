@@ -124,9 +124,13 @@ class LogTemplateExtractor:
         event_ids: List[str] = []
         is_rare: List[bool] = []
         rare_set = getattr(self, "rare_event_ids", set())
+        unseen_tpl_to_id: Dict[str, str] = {}
+        self._last_transform_templates: Dict[str, str] = {}
+        self._last_transform_counts: Dict[str, int] = {}
 
         for msg in df["message"]:
-            cluster = self.miner.match(str(msg))
+            msg_str = str(msg)
+            cluster = self.miner.match(msg_str)
             if cluster is not None and cluster.cluster_id in self.cluster_id_to_event_id:
                 eid = self.cluster_id_to_event_id[cluster.cluster_id]
                 tpl = self.event_id_to_template.get(eid, cluster.get_template())
@@ -134,23 +138,35 @@ class LogTemplateExtractor:
                 templates.append(tpl)
                 is_rare.append(eid in rare_set)
             else:
-                event_ids.append("E_UNSEEN")
-                templates.append(str(msg))
+                if msg_str not in unseen_tpl_to_id:
+                    unseen_tpl_to_id[msg_str] = f"E_NEW_{len(unseen_tpl_to_id) + 1:03d}"
+                eid = unseen_tpl_to_id[msg_str]
+                tpl = msg_str
+                event_ids.append(eid)
+                templates.append(tpl)
                 is_rare.append(True)
+
+            self._last_transform_templates[eid] = tpl
+            self._last_transform_counts[eid] = self._last_transform_counts.get(eid, 0) + 1
 
         df["event_id"] = event_ids
         df["template"] = templates
         df["is_rare_event"] = is_rare
         return df
 
-    def get_template_catalog(self) -> pd.DataFrame:
-        """Return a summary DataFrame of all discovered templates and counts."""
-        rows = []
-        for eid, template in self.event_id_to_template.items():
-            count = self.event_counts.get(eid, 0)
-            rows.append({
-                "event_id": eid,
-                "template": template,
-                "count": count
-            })
+    def get_template_catalog(self, use_last_transform: bool = False) -> pd.DataFrame:
+        """Return a summary DataFrame of discovered templates and counts."""
+        if use_last_transform and getattr(self, "_last_transform_counts", None):
+            tpl_map = self._last_transform_templates
+            cnt_map = self._last_transform_counts
+        else:
+            tpl_map = self.event_id_to_template
+            cnt_map = self.event_counts
+
+        rows = [
+            {"event_id": eid, "template": template, "count": cnt_map.get(eid, 0)}
+            for eid, template in tpl_map.items()
+        ]
+        if not rows:
+            return pd.DataFrame(columns=["event_id", "template", "count"])
         return pd.DataFrame(rows).sort_values(by="count", ascending=False).reset_index(drop=True)

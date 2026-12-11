@@ -156,12 +156,33 @@ def get_report(report_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def delete_report(report_id: str) -> bool:
-    """Delete a stored report by ID. Returns True if a row was deleted."""
+def delete_report(report_id: str) -> Optional[str]:
+    """
+    Delete a stored report by ID.
+    Returns orphaned stored_path to remove from disk if no remaining report uses that upload,
+    or '' if deleted without orphan, or None if report_id was not found.
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
+    cursor.execute("SELECT upload_id FROM reports WHERE id = ?", (report_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+    upload_id = row["upload_id"]
+
     cursor.execute("DELETE FROM reports WHERE id = ?", (report_id,))
-    deleted = cursor.rowcount > 0
+    cursor.execute("SELECT COUNT(*) AS cnt FROM reports WHERE upload_id = ?", (upload_id,))
+    remaining = cursor.fetchone()["cnt"]
+
+    orphan_path: str = ""
+    if remaining == 0:
+        cursor.execute("SELECT stored_path FROM uploads WHERE id = ?", (upload_id,))
+        u_row = cursor.fetchone()
+        if u_row:
+            orphan_path = u_row["stored_path"]
+        cursor.execute("DELETE FROM uploads WHERE id = ?", (upload_id,))
+
     conn.commit()
     conn.close()
-    return deleted
+    return orphan_path

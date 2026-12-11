@@ -1,17 +1,16 @@
 """
 Model Evaluation and Benchmarking Suite.
-Compares:
-1. Rule-Based Detector (Baseline)
-2. Z-Score Statistical Detector
-3. Isolation Forest ML Detector (Retrospective)
-4. Hybrid Consensus Ensemble
-5. Weighted Ensemble (0.30 Rule / 0.30 Z-Score / 0.40 Isolation Forest)
-6. Baseline-Trained Ensemble (Chronological Split)
-7. Ablation Study: Isolation Forest With vs Without Drain3 Features
+Evaluates detectors against INDEPENDENT ground truth (zero rule-derived labels
+and zero train/test preprocessing leakage):
+1. Synthetic production_server_large.log evaluated against production_server_ground_truth.json
+   (generated independently from injected failure intervals).
+2. Real LogHub BGL_2k.log evaluated against independent per-line BGL alert tags
+   ('-' = normal vs alert tag != '-' = anomalous), aggregated by window.
 
 Outputs structured CSV results and summary Markdown report.
 """
 
+import json
 import time
 from pathlib import Path
 import pandas as pd
@@ -24,6 +23,7 @@ from backend.detectors.rule_based import RuleBasedDetector
 from backend.detectors.zscore import ZScoreDetector
 from backend.detectors.isolation_forest import IsolationForestDetector
 from backend.detectors.ensemble import EnsembleDetector
+from sample_logs.generate_large_log import generate_production_server_logs
 
 NON_DRAIN_FEATURES = [
     "total_logs",
@@ -60,38 +60,53 @@ def _score_predictions(name: str, y_true, y_pred, elapsed_ms: float) -> dict:
     }
 
 
-def run_evaluation_benchmark(log_file_path: str = "sample_logs/production_server_large.log"):
+def _load_bgl_window_labels(bgl_path: Path, window_size: str = "1min") -> pd.Series:
+    """
+    Extract independent BGL ground-truth labels directly from raw BGL lines:
+    lines starting with '-' are normal (0); lines starting with any alert tag (e.g. APPREAD) are anomalous (1).
+    """
+    df = parse_log_file(bgl_path)
+    is_alert = df["raw"].astype(str).apply(lambda line: 0 if line.strip().startswith("-") else 1)
+    df["bgl_alert"] = is_alert
+    grouped = df.set_index("timestamp").resample(window_size)["bgl_alert"].max().dropna()
+    return grouped.astype(int)
+
+
+def run_evaluation_benchmark(
+    log_file_path: str = "sample_logs/production_server_large.log",
+    ground_truth_path: str = "sample_logs/production_server_ground_truth.json",
+    bgl_file_path: str = "sample_logs/BGL_2k.log",
+):
     path = Path(log_file_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Evaluation file not found: {path}")
+    gt_path = Path(ground_truth_path)
+    if not path.exists() or not gt_path.exists():
+        generate_production_server_logs(output_path=str(path), ground_truth_path=str(gt_path))
 
-    print(f"=== Starting Model Evaluation Benchmark on {path.name} ===")
+    gt_data = json.loads(gt_path.read_text(encoding="utf-8"))
+    anomalous_set = {item["window_start"] for item in gt_data["anomalous_windows"]}
 
+    print(f"=== Independent Ground-Truth Benchmark: {path.name} ===")
     t0 = time.time()
     df_raw = parse_log_file(path)
     extractor = LogTemplateExtractor()
     df_templated = extractor.fit_transform(df_raw)
     feature_df = extract_window_features(df_templated, window_size="1min")
-    prep_time = time.time() - t0
-    print(f"Preprocessed {len(df_raw)} logs across {len(feature_df)} windows in {prep_time:.2f}s")
+    print(f"Preprocessed {len(df_raw)} logs across {len(feature_df)} windows in {time.time() - t0:.2f}s")
 
-    ground_truth = (
-        (feature_df["critical_count"] > 0)
-        | (feature_df["error_count"] >= 10)
-        | (feature_df["error_ratio"] >= 0.40)
-    ).astype(int)
-
-    total_positive = int(ground_truth.sum())
-    total_negative = len(ground_truth) - total_positive
-    print(f"Ground Truth Distribution: {total_positive} Anomalous windows, {total_negative} Normal windows\n")
+    ground_truth = feature_df["window_start"].dt.strftime("%Y-%m-%d %H:%M:%S").isin(anomalous_set).astype(int)
+    print(f"Independent Ground Truth: {int(ground_truth.sum())} Anomalous, {int((1 - ground_truth).sum())} Normal windows\n")
 
     models = [
         ("Rule-Based (Baseline)", RuleBasedDetector(error_threshold=5, error_ratio_threshold=0.3), "rule_anomaly"),
         ("Z-Score (Statistical)", ZScoreDetector(z_threshold=2.0), "zscore_anomaly"),
         ("Isolation Forest (All Features)", IsolationForestDetector(contamination=0.15, random_state=42), "iforest_anomaly"),
         ("Isolation Forest (No Drain3 Ablation)", IsolationForestDetector(contamination=0.15, random_state=42, feature_columns=NON_DRAIN_FEATURES), "iforest_anomaly"),
-        ("Hybrid Consensus Ensemble", EnsembleDetector(strategy="consensus"), "is_anomaly"),
-        ("Hybrid Weighted Ensemble (0.3/0.3/0.4)", EnsembleDetector(strategy="weighted"), "is_anomaly"),
+        ("Consensus Ensemble (2-of-3 / Crit)", EnsembleDetector(strategy="consensus"), "is_anomaly"),
+        (
+            "Weighted Ensemble (0.25/0.25/0.50 >= 0.70)",
+            EnsembleDetector(strategy="weighted", weights={"rule": 0.25, "zscore": 0.25, "iforest": 0.50}, weighted_threshold=0.70),
+            "is_anomaly",
+        ),
     ]
 
     results = []
@@ -99,27 +114,63 @@ def run_evaluation_benchmark(log_file_path: str = "sample_logs/production_server
         t_start = time.time()
         det_df = detector.detect(feature_df)
         elapsed_ms = (time.time() - t_start) * 1000
-        y_pred = det_df[pred_col].astype(int)
-        results.append(_score_predictions(name, ground_truth, y_pred, elapsed_ms))
+        results.append(_score_predictions(name, ground_truth, det_df[pred_col].astype(int), elapsed_ms))
 
-    # Chronological Train/Test Baseline Split (train on healthy windows in first 40%, test on last 60%)
-    split_idx = max(3, int(len(feature_df) * 0.4))
-    train_df = feature_df.iloc[:split_idx]
-    train_healthy = train_df[ground_truth.iloc[:split_idx] == 0]
-    test_df = feature_df.iloc[split_idx:]
-    test_gt = ground_truth.iloc[split_idx:]
+    # Zero-Leakage Chronological Train/Test Baseline Split (split raw logs BEFORE Drain3 fitting!)
+    split_time = df_raw["timestamp"].min() + pd.Timedelta(minutes=24)  # first 24 min train, remaining ~39 min test
+    raw_train = df_raw[df_raw["timestamp"] < split_time].copy()
+    raw_test = df_raw[df_raw["timestamp"] >= split_time].copy()
 
-    if len(train_healthy) >= 3 and len(test_df) > 0:
+    # Keep only windows not in anomalous_set for healthy baseline fitting
+    train_win_keys = raw_train["timestamp"].dt.floor("1min").dt.strftime("%Y-%m-%d %H:%M:%S")
+    raw_train_healthy = raw_train[~train_win_keys.isin(anomalous_set)].copy()
+
+    if len(raw_train_healthy) > 0 and len(raw_test) > 0:
+        base_extractor = LogTemplateExtractor()
+        train_templated = base_extractor.fit_transform(raw_train_healthy)
+        train_feats = extract_window_features(train_templated, window_size="1min")
+
         baseline_ens = EnsembleDetector(strategy="consensus")
-        baseline_ens.fit(train_healthy)
+        baseline_ens.fit(train_feats)
+
         t_start = time.time()
-        test_det = baseline_ens.detect(test_df)
+        test_templated = base_extractor.transform(raw_test)
+        test_feats = extract_window_features(
+            test_templated,
+            window_size="1min",
+            known_templates=set(base_extractor.event_id_to_template.keys()),
+        )
+        test_det = baseline_ens.detect(test_feats)
+        elapsed_ms = (time.time() - t_start) * 1000
+
+        test_gt = test_feats["window_start"].dt.strftime("%Y-%m-%d %H:%M:%S").isin(anomalous_set).astype(int)
+        results.append(
+            _score_predictions(
+                "Zero-Leakage Baseline Ensemble (Test Split)",
+                test_gt,
+                test_det["is_anomaly"].astype(int),
+                elapsed_ms,
+            )
+        )
+
+    # Real-World LogHub BGL_2k.log Benchmark (independent '-' vs alert tag labels)
+    bgl_path = Path(bgl_file_path)
+    if bgl_path.exists():
+        bgl_df = parse_log_file(bgl_path)
+        bgl_ext = LogTemplateExtractor()
+        bgl_templated = bgl_ext.fit_transform(bgl_df)
+        bgl_feats = extract_window_features(bgl_templated, window_size="1min")
+        bgl_labels = _load_bgl_window_labels(bgl_path, window_size="1min")
+        bgl_gt = bgl_feats["window_start"].map(bgl_labels).fillna(0).astype(int)
+
+        t_start = time.time()
+        bgl_det = EnsembleDetector(strategy="consensus").detect(bgl_feats)
         elapsed_ms = (time.time() - t_start) * 1000
         results.append(
             _score_predictions(
-                "Baseline-Trained Ensemble (Last 60% Split)",
-                test_gt,
-                test_det["is_anomaly"].astype(int),
+                "Hybrid Consensus on Real BGL_2k.log",
+                bgl_gt,
+                bgl_det["is_anomaly"].astype(int),
                 elapsed_ms,
             )
         )
@@ -132,19 +183,17 @@ def run_evaluation_benchmark(log_file_path: str = "sample_logs/production_server
     eval_df.to_csv(csv_out, index=False)
 
     md_content = f"""# Model Evaluation & Benchmark Summary
-**Dataset:** `{path.name}` ({len(df_raw)} logs, {len(feature_df)} time windows)
+**Synthetic Dataset:** `{path.name}` ({len(df_raw)} logs, {len(feature_df)} time windows) using independent manifest `{gt_path.name}`
+**Real-World Dataset:** `{bgl_path.name}` (2,000 logs) using independent per-line BGL alert tags
 **Evaluated At:** {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}
 
-> **Note:** Ground truth in this script is derived from injected failure intervals in the synthetic `production_server_large.log` dataset; metrics on unseen real-world logs (e.g., HDFS/BGL) depend on independent dataset labels.
-
-## Quantitative Comparison Table (with Confusion Matrix Counts)
+## Quantitative Comparison Table (Independent Ground Truth & Confusion Counts)
 {eval_df.to_markdown(index=False)}
 
-## Key Academic Insights
-1. **Rule-Based Baseline**: Fast but rigid; suffers from false positives when operational thresholds fluctuate.
-2. **Z-Score (Statistical)**: Effective on volume spikes, but blind to subtle multi-variable interactions.
-3. **Isolation Forest & Drain3 Ablation**: Compares multivariate detection with and without Drain3-derived template features (`rare_events`, `new_template_count`, `template_entropy`).
-4. **Hybrid Consensus vs Weighted Ensemble vs Baseline Split**: Evaluates both retrospective voting and chronological train-on-healthy baseline generalization.
+## Methodology Notes
+1. **Independent Labels (No Rule Leakage)**: Synthetic ground truth comes from the generator's injected failure manifest (`auth_bruteforce`, `memory_gc_strain`, `db_pool_exhaustion`), not from detector rules. BGL labels come directly from LogHub's `-` vs alert tag prefix.
+2. **Zero-Leakage Baseline Split**: `LogTemplateExtractor` and `EnsembleDetector` are fitted strictly on healthy raw logs from the first 24 minutes before transforming and scoring the unseen test split.
+3. **Weighted vs Consensus**: Weighting `0.25/0.25/0.50` (`threshold=0.70`) requires Isolation Forest agreement when no `CRITICAL` log is present, trading sensitivity on pure error-count spikes for multivariate confirmation.
 """
     md_out.write_text(md_content, encoding="utf-8")
 

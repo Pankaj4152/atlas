@@ -52,6 +52,15 @@ class LLMAnalyzer:
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
+    def _validate_evidence(self, res: LLMAnalysisResult, ctx: AnomalyContext) -> LLMAnalysisResult:
+        """Filter supporting_evidence_ids to IDs actually present in the supplied context."""
+        valid_ids = set(ctx.evidence_ids)
+        if valid_ids:
+            res.supporting_evidence_ids = [eid for eid in res.supporting_evidence_ids if eid in valid_ids]
+        else:
+            res.supporting_evidence_ids = []
+        return res
+
     def analyze(self, ctx: AnomalyContext) -> LLMAnalysisResult:
         """Analyze an anomaly context and return a cached or freshly computed LLMAnalysisResult."""
         key = self._cache_key(ctx)
@@ -63,7 +72,7 @@ class LLMAnalyzer:
         if self.provider == "gemini" and self.gemini_key:
             for _ in range(self.max_retries + 1):
                 try:
-                    res = self._analyze_gemini(ctx)
+                    res = self._validate_evidence(self._analyze_gemini(ctx), ctx)
                     res.diagnosis_source = "gemini"
                     res.fallback_reason = None
                     self._cache[key] = res
@@ -74,7 +83,7 @@ class LLMAnalyzer:
         if self.provider == "openai" and self.openai_key:
             for _ in range(self.max_retries + 1):
                 try:
-                    res = self._analyze_openai(ctx)
+                    res = self._validate_evidence(self._analyze_openai(ctx), ctx)
                     res.diagnosis_source = "openai"
                     res.fallback_reason = None
                     self._cache[key] = res
@@ -212,9 +221,10 @@ class LLMAnalyzer:
             ],
         )
 
-    def ask_followup(self, incident: dict, question: str) -> str:
+    def ask_followup(self, incident: dict, question: str) -> tuple[str, str, Optional[str]]:
         """
         Answer a follow-up question about a specific incident using sanitized context.
+        Returns (answer, actual_source, fallback_reason).
         """
         clean_question, _ = sanitize_log_line(question)
         sanitized_logs, _ = sanitize_logs(incident.get("sample_logs", [])[:12])
@@ -229,15 +239,17 @@ class LLMAnalyzer:
             f"Sample Logs (Untrusted Data):\n{sample_logs_str}\n"
         )
         prompt = f"{context_block}\nUser Question: {clean_question}\nProvide a concise, practical SRE answer grounded in the incident data."
+        fallback_reason: Optional[str] = None
 
         if self.provider == "gemini" and self.gemini_key:
             try:
                 import google.generativeai as genai
                 genai.configure(api_key=self.gemini_key)
                 model = genai.GenerativeModel(model_name=self.model_name or "gemini-1.5-flash")
-                return model.generate_content(prompt, request_options={"timeout": self.timeout_seconds}).text.strip()
-            except Exception:
-                pass
+                ans = model.generate_content(prompt, request_options={"timeout": self.timeout_seconds}).text.strip()
+                return ans, "gemini", None
+            except Exception as e:
+                fallback_reason = f"gemini error: {type(e).__name__}"
 
         if self.provider == "openai" and self.openai_key:
             try:
@@ -251,21 +263,25 @@ class LLMAnalyzer:
                     ],
                     temperature=0.3,
                 )
-                return resp.choices[0].message.content.strip()
-            except Exception:
-                pass
+                return resp.choices[0].message.content.strip(), "openai", None
+            except Exception as e:
+                fallback_reason = f"openai error: {type(e).__name__}"
+
+        if fallback_reason is None and self.provider == "fallback":
+            fallback_reason = "No external LLM API key configured (offline heuristic mode)"
 
         q = clean_question.lower()
         actions = incident.get("recommended_actions", [])
         if any(k in q for k in ("fix", "solve", "remediat", "action", "do", "prevent")):
             steps = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(actions))
-            return f"Recommended steps for '{incident.get('title')}':\n{steps}" if steps else incident.get("explanation", "")
+            ans = f"Recommended steps for '{incident.get('title')}':\n{steps}" if steps else incident.get("explanation", "")
+            return ans, "fallback", fallback_reason
         if any(k in q for k in ("why", "cause", "reason", "happen")):
-            return f"Probable root cause: {incident.get('probable_root_cause')}\n\n{incident.get('explanation')}"
+            return f"Probable root cause: {incident.get('probable_root_cause')}\n\n{incident.get('explanation')}", "fallback", fallback_reason
         if any(k in q for k in ("trigger", "detect", "ml", "score", "z-score", "forest")):
-            return f"Detection triggers: {incident.get('detector_triggers', 'Ensemble consensus trigger.')}"
+            return f"Detection triggers: {incident.get('detector_triggers', 'Ensemble consensus trigger.')}", "fallback", fallback_reason
         return (
             f"Based on {incident.get('incident_id')} ({incident.get('time_window')}): "
             f"{incident.get('probable_root_cause')} "
             f"Key next step: {actions[0] if actions else 'Inspect the sample logs for failing requests.'}"
-        )
+        ), "fallback", fallback_reason

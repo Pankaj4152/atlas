@@ -11,6 +11,7 @@ Includes normal operation, memory leaks, brute-force auth attempts,
 database connection exhaustion cascades, and deadlocks across 5,000+ log lines.
 """
 
+import json
 import random
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -18,9 +19,12 @@ from pathlib import Path
 
 def generate_production_server_logs(
     output_path: str = "sample_logs/production_server_large.log",
+    ground_truth_path: str = "sample_logs/production_server_ground_truth.json",
     total_lines: int = 5000,
-    start_time: datetime = None
+    start_time: datetime = None,
+    seed: int = 42,
 ):
+    random.seed(seed)
     if start_time is None:
         start_time = datetime(2026, 11, 18, 9, 0, 0)
 
@@ -130,8 +134,25 @@ def generate_production_server_logs(
     with open(out_file, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
+    # Write independent ground-truth manifest for injected failure intervals
+    anomalous_windows = []
+    for m in list(range(12, 15)) + list(range(27, 30)) + list(range(42, 46)):
+        win_ts = (start_time + timedelta(minutes=m)).replace(second=0, microsecond=0)
+        scenario = (
+            "auth_bruteforce" if 12 <= m <= 14
+            else "memory_gc_strain" if 27 <= m <= 29
+            else "db_pool_exhaustion"
+        )
+        anomalous_windows.append({"window_start": win_ts.strftime("%Y-%m-%d %H:%M:%S"), "scenario": scenario})
+
+    gt_file = Path(ground_truth_path)
+    gt_file.write_text(
+        json.dumps({"dataset": out_file.name, "seed": seed, "anomalous_windows": anomalous_windows}, indent=2),
+        encoding="utf-8",
+    )
+
     size_kb = round(out_file.stat().st_size / 1024, 2)
-    print(f"Generated {len(lines)} lines -> {out_file} ({size_kb} KB)")
+    print(f"Generated {len(lines)} lines -> {out_file} ({size_kb} KB) & {gt_file}")
     return str(out_file)
 
 

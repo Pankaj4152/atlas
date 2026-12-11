@@ -43,7 +43,6 @@ def correlate_anomalous_windows(
     anomaly_windows["window_start"] = pd.to_datetime(anomaly_windows["window_start"])
     anomaly_windows = anomaly_windows.sort_values("window_start").reset_index(drop=True)
     window_delta = pd.Timedelta(window_size)
-    max_gap = window_delta * 1.5
 
     groups: List[Dict[str, Any]] = []
     for _, row in anomaly_windows.iterrows():
@@ -62,7 +61,8 @@ def correlate_anomalous_windows(
             continue
 
         prev = groups[-1]
-        is_adjacent = (w_start - prev["end"]) <= max_gap
+        # Only merge strictly contiguous windows so duration matches summed window metrics
+        is_adjacent = abs((w_start - prev["end"]).total_seconds()) <= 1.0
         shares_signature = bool(services & prev["services"]) or bool(eids & prev["event_ids"]) or (not services and not prev["services"])
 
         if is_adjacent and shares_signature:

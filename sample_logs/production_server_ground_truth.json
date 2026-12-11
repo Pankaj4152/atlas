@@ -1,0 +1,46 @@
+{
+  "dataset": "production_server_large.log",
+  "seed": 42,
+  "anomalous_windows": [
+    {
+      "window_start": "2026-11-18 09:12:00",
+      "scenario": "auth_bruteforce"
+    },
+    {
+      "window_start": "2026-11-18 09:13:00",
+      "scenario": "auth_bruteforce"
+    },
+    {
+      "window_start": "2026-11-18 09:14:00",
+      "scenario": "auth_bruteforce"
+    },
+    {
+      "window_start": "2026-11-18 09:27:00",
+      "scenario": "memory_gc_strain"
+    },
+    {
+      "window_start": "2026-11-18 09:28:00",
+      "scenario": "memory_gc_strain"
+    },
+    {
+      "window_start": "2026-11-18 09:29:00",
+      "scenario": "memory_gc_strain"
+    },
+    {
+      "window_start": "2026-11-18 09:42:00",
+      "scenario": "db_pool_exhaustion"
+    },
+    {
+      "window_start": "2026-11-18 09:43:00",
+      "scenario": "db_pool_exhaustion"
+    },
+    {
+      "window_start": "2026-11-18 09:44:00",
+      "scenario": "db_pool_exhaustion"
+    },
+    {
+      "window_start": "2026-11-18 09:45:00",
+      "scenario": "db_pool_exhaustion"
+    }
+  ]
+}

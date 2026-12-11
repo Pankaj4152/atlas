@@ -30,14 +30,24 @@ def compare_log_files(
     b_total = max(b_sum.get("total_logs", 0), 1)
     a_total = max(a_sum.get("total_logs", 0), 1)
 
-    b_err_rate = _rate_pct(b_sev.get("ERROR", 0) + b_sev.get("CRITICAL", 0), b_total)
-    a_err_rate = _rate_pct(a_sev.get("ERROR", 0) + a_sev.get("CRITICAL", 0), a_total)
+    b_err_count = b_sev.get("ERROR", 0) + b_sev.get("CRITICAL", 0)
+    a_err_count = a_sev.get("ERROR", 0) + a_sev.get("CRITICAL", 0)
+    b_err_rate = _rate_pct(b_err_count, b_total)
+    a_err_rate = _rate_pct(a_err_count, a_total)
     b_warn_rate = _rate_pct(b_sev.get("WARNING", 0), b_total)
     a_warn_rate = _rate_pct(a_sev.get("WARNING", 0), a_total)
 
-    before_templates = {t["template"] for t in before_report.get("top_templates", [])}
-    after_templates = after_report.get("top_templates", [])
-    new_templates = [t for t in after_templates if t["template"] not in before_templates]
+    # Duration-normalized rates (errors/min)
+    b_windows = max(b_sum.get("total_windows", 0), 1)
+    a_windows = max(a_sum.get("total_windows", 0), 1)
+    b_err_per_win = round(b_err_count / b_windows, 2)
+    a_err_per_win = round(a_err_count / a_windows, 2)
+
+    # Compare complete template catalogs instead of only top 10
+    b_catalog = before_report.get("all_templates") or before_report.get("top_templates", [])
+    a_catalog = after_report.get("all_templates") or after_report.get("top_templates", [])
+    before_templates = {t["template"] for t in b_catalog}
+    new_templates = [t for t in a_catalog if t["template"] not in before_templates]
 
     # Most impacted service in after-deployment report
     after_comps = after_report.get("component_stats", [])
@@ -54,8 +64,9 @@ def compare_log_files(
     else:
         findings.append(f"Error + critical rate remained stable ({b_err_rate}% -> {a_err_rate}%).")
 
+    findings.append(f"Normalized error velocity: {b_err_per_win} -> {a_err_per_win} errors/window.")
     if len(new_templates) > 0:
-        findings.append(f"{len(new_templates)} new top log template(s) observed after deployment.")
+        findings.append(f"{len(new_templates)} new log template(s) observed after deployment across full catalog.")
     if incident_delta > 0:
         findings.append(f"{incident_delta} additional correlated incident(s) detected — possible deployment regression.")
     elif incident_delta == 0 and a_sum.get("total_incidents", 0) == 0:
@@ -69,7 +80,9 @@ def compare_log_files(
         "before": {
             "filename": before_report.get("file_info", {}).get("file_name", before_path.name),
             "total_logs": b_sum.get("total_logs", 0),
+            "total_windows": b_windows,
             "error_rate_pct": b_err_rate,
+            "errors_per_window": b_err_per_win,
             "warning_rate_pct": b_warn_rate,
             "flagged_windows": b_sum.get("flagged_windows", 0),
             "total_incidents": b_sum.get("total_incidents", 0),
@@ -79,12 +92,14 @@ def compare_log_files(
         "after": {
             "filename": after_report.get("file_info", {}).get("file_name", after_path.name),
             "total_logs": a_sum.get("total_logs", 0),
+            "total_windows": a_windows,
             "error_rate_pct": a_err_rate,
+            "errors_per_window": a_err_per_win,
             "warning_rate_pct": a_warn_rate,
             "flagged_windows": a_sum.get("flagged_windows", 0),
             "total_incidents": a_sum.get("total_incidents", 0),
             "critical_incidents": a_sum.get("critical_incidents", 0),
-            "unique_top_templates": len(after_templates),
+            "unique_top_templates": len(a_catalog),
         },
         "delta": {
             "error_rate_pct": err_delta,

@@ -69,7 +69,15 @@ def test_upload_and_analyze_flow():
     assert resp_ask.status_code == 200
     ask_data = resp_ask.json()
     assert ask_data["incident_id"] == inc_id
+    assert ask_data["provider"] in ("gemini", "openai", "fallback")
     assert len(ask_data["answer"]) > 10
+
+    # 7b. Test paginated log search endpoint
+    resp_logs = client.get(f"/api/reports/{report_id}/logs?level=CRITICAL&limit=5&offset=0")
+    assert resp_logs.status_code == 200
+    logs_payload = resp_logs.json()
+    assert logs_payload["total"] >= 3
+    assert all(l["level"] == "CRITICAL" for l in logs_payload["logs"])
 
     # 8. Test invalid window_size validation
     resp_bad_win = client.post(f"/api/analyze/{file_id}?window_size=invalid")

@@ -55,3 +55,29 @@ def test_window_feature_extraction():
     assert "affected_services" in matrix.columns
     assert "repeated_error_count" in matrix.columns
     assert not matrix.isnull().any().any()
+
+
+def test_http_5xx_false_positive_and_inactivity_gap():
+    df = pd.DataFrame([
+        {
+            "timestamp": pd.Timestamp("2026-11-18 10:00:05"),
+            "level": "INFO",
+            "component": "worker",
+            "message": "Task completed in 500 ms without issues",
+            "event_id": "E001",
+            "is_rare_event": False,
+        },
+        {
+            "timestamp": pd.Timestamp("2026-11-18 10:02:05"),
+            "level": "ERROR",
+            "component": "api",
+            "message": "Upstream timeout HTTP 504 after 5000ms",
+            "event_id": "E002",
+            "is_rare_event": True,
+        },
+    ])
+    feat_df = extract_window_features(df, window_size="1min", keep_empty_windows=True)
+    assert len(feat_df) == 3  # 10:00, 10:01 (inactive), 10:02
+    assert feat_df.iloc[0]["http_5xx_ratio"] == 0.0  # "500 ms" must not match HTTP 5xx
+    assert feat_df.iloc[1]["is_inactive"] == 1
+    assert feat_df.iloc[2]["http_5xx_ratio"] == 1.0

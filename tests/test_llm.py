@@ -81,8 +81,45 @@ def test_ask_followup_fallback():
         "detector_triggers": "[Rule] Critical errors observed (3)",
         "sample_logs": ["ERROR Connection pool exhausted"],
     }
-    ans = analyzer.ask_followup(incident, "How do I fix this?")
+    ans, src, _ = analyzer.ask_followup(incident, "How do I fix this?")
+    assert src == "fallback"
     assert "Increase max_connections" in ans
+
+
+def test_validate_evidence_strips_hallucinated_ids():
+    analyzer = LLMAnalyzer(provider="fallback")
+    ctx = AnomalyContext(
+        incident_id="INC-001",
+        time_window="10:00:00 to 10:01:00",
+        severity_hint="high",
+        total_logs=5,
+        error_count=2,
+        critical_count=0,
+        warning_count=0,
+        detector_summary="Spike",
+        top_templates=[],
+        sample_raw_logs=["[L00001] ERROR timeout"],
+        evidence_ids=["L00001"],
+    )
+    res = LLMAnalysisResult(
+        title="Timeout",
+        severity="high",
+        probable_root_cause="Timeout",
+        confidence="medium",
+        explanation="Timeout",
+        recommended_actions=["Check network"],
+        supporting_evidence_ids=["L00001", "L99999_FAKE"],
+    )
+    validated = analyzer._validate_evidence(res, ctx)
+    assert validated.supporting_evidence_ids == ["L00001"]
+
+    ans, src, reason = analyzer.ask_followup(
+        {"incident_id": "INC-001", "title": "Timeout", "recommended_actions": ["Check network"]},
+        "How do I fix this?",
+    )
+    assert src == "fallback"
+    assert reason is not None
+    assert "Check network" in ans
 
 
 def test_correlator_merges_adjacent_windows(tmp_path):
