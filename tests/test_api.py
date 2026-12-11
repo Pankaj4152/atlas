@@ -90,3 +90,23 @@ def test_upload_and_analyze_flow():
     resp_base_analyze = client.post(f"/api/analyze/{file_id}?baseline_id={baseline_id}")
     assert resp_base_analyze.status_code == 200
     assert resp_base_analyze.json()["report"]["file_info"]["analysis_mode"] == "baseline"
+
+    # 10. Test before/after comparison endpoint
+    resp_cmp = client.post(
+        "/api/compare",
+        json={"before_file_id": file_id, "after_file_id": file_id, "window_size": "1min"},
+    )
+    assert resp_cmp.status_code == 200
+    cmp_data = resp_cmp.json()
+    assert cmp_data["regression_risk"] == "low"
+    assert cmp_data["delta"]["error_rate_pct"] == 0.0
+
+    # 11. Test benchmarks endpoint
+    resp_bench = client.get("/api/benchmarks")
+    assert resp_bench.status_code == 200
+    assert "metrics" in resp_bench.json()
+
+    # 12. Test report deletion
+    resp_del = client.delete(f"/api/reports/{report_id}")
+    assert resp_del.status_code == 200
+    assert client.get(f"/api/reports/{report_id}").status_code == 404

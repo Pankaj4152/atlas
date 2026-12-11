@@ -154,3 +154,14 @@ def get_report(report_id: str) -> Optional[Dict[str, Any]]:
         data["report_data"] = json.loads(data["report_data"])
         return data
     return None
+
+
+def delete_report(report_id: str) -> bool:
+    """Delete a stored report by ID. Returns True if a row was deleted."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted

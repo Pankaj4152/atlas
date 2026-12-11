@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Clock, FileText, ChevronRight, Loader2 } from 'lucide-react';
+import { X, Clock, FileText, ChevronRight, Loader2, Trash2 } from 'lucide-react';
 
 export default function HistoryModal({ isOpen, onClose, onSelectReport }) {
   const [reports, setReports] = useState([]);
@@ -43,6 +43,18 @@ export default function HistoryModal({ isOpen, onClose, onSelectReport }) {
       console.error('Failed to fetch full report', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDelete = async (e, reportId) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/api/reports/${reportId}`, { method: 'DELETE' });
+      if (res.ok) {
+        setReports((prev) => prev.filter((r) => r.id !== reportId));
+      }
+    } catch (err) {
+      console.error('Failed to delete report', err);
     }
   };
 
@@ -102,7 +114,17 @@ export default function HistoryModal({ isOpen, onClose, onSelectReport }) {
                   </div>
                 </div>
 
-                <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(e, r.id)}
+                    aria-label="Delete report"
+                    className="p-1.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                  <ChevronRight className="w-4 h-4 text-zinc-400" />
+                </div>
               </div>
             ))}
           </div>

@@ -3,8 +3,10 @@ import UploadPage from './pages/Upload';
 import DashboardPage from './pages/Dashboard';
 import ReportPage from './pages/Report';
 import ReplayPage from './pages/Replay';
+import ComparePage from './pages/Compare';
+import BenchmarksPage from './pages/Benchmarks';
 import HistoryModal from './components/HistoryModal';
-import { History, Terminal, Play } from 'lucide-react';
+import { History, Terminal, Play, GitCompare, BarChart3 } from 'lucide-react';
 
 export default function App() {
   const [currentView, setCurrentView] = useState('upload'); // 'upload' | 'dashboard' | 'report'
@@ -97,6 +99,30 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setCurrentView('compare')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                currentView === 'compare'
+                  ? 'bg-zinc-900 text-white border-zinc-900'
+                  : 'text-zinc-700 bg-white hover:bg-zinc-100 border-zinc-200'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Compare</span>
+            </button>
+
+            <button
+              onClick={() => setCurrentView('benchmarks')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                currentView === 'benchmarks'
+                  ? 'bg-zinc-900 text-white border-zinc-900'
+                  : 'text-zinc-700 bg-white hover:bg-zinc-100 border-zinc-200'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Benchmarks</span>
+            </button>
+
+            <button
               onClick={() => setCurrentView('replay')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                 currentView === 'replay'
@@ -105,7 +131,7 @@ export default function App() {
               }`}
             >
               <Play className="w-3.5 h-3.5" />
-              <span>Log Replay</span>
+              <span className="hidden sm:inline">Replay</span>
             </button>
 
             <button
@@ -113,7 +139,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-zinc-700 bg-white hover:bg-zinc-100 border border-zinc-200 transition-colors cursor-pointer"
             >
               <History className="w-3.5 h-3.5 text-zinc-500" />
-              <span>History</span>
+              <span className="hidden sm:inline">History</span>
             </button>
           </div>
         </div>
@@ -143,6 +169,10 @@ export default function App() {
         )}
 
         {currentView === 'replay' && <ReplayPage />}
+
+        {currentView === 'compare' && <ComparePage />}
+
+        {currentView === 'benchmarks' && <BenchmarksPage />}
       </main>
 
       <HistoryModal

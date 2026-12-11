@@ -16,6 +16,7 @@ from backend.database import (
     save_report,
     list_reports,
     get_report,
+    delete_report,
 )
 from backend.pipeline.analyzer import LogAnalysisPipeline
 from backend.pipeline.parser import parse_log_file
@@ -26,6 +27,7 @@ from backend.services.baseline_service import (
     list_baselines,
     load_baseline_bundle,
 )
+from backend.services.comparison_service import compare_log_files
 from backend.report_generator import generate_pdf_report
 
 UPLOAD_DIR = Path("data/uploads")
@@ -172,6 +174,14 @@ async def get_report_by_id(report_id: str):
     return record
 
 
+@app.delete("/api/reports/{report_id}")
+async def delete_report_by_id(report_id: str):
+    """Delete a saved report from SQLite."""
+    if not delete_report(report_id):
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    return {"status": "success", "deleted_report_id": report_id}
+
+
 @app.get("/api/reports/{report_id}/pdf")
 async def download_report_pdf(report_id: str):
     """Generate and stream downloadable executive PDF report."""
@@ -265,6 +275,47 @@ async def create_baseline_endpoint(payload: CreateBaselineRequest):
 async def list_baselines_endpoint():
     """List saved baseline models."""
     return {"baselines": list_baselines()}
+
+
+class CompareRequest(BaseModel):
+    before_file_id: str
+    after_file_id: str
+    window_size: str = "1min"
+
+
+@app.post("/api/compare")
+async def compare_logs_endpoint(payload: CompareRequest):
+    """Compare before-deployment and after-deployment log files for regressions."""
+    if payload.window_size not in ALLOWED_WINDOWS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid window_size '{payload.window_size}'. Allowed: {sorted(ALLOWED_WINDOWS)}",
+        )
+    before_rec = get_upload(payload.before_file_id)
+    after_rec = get_upload(payload.after_file_id)
+    if not before_rec or not after_rec:
+        raise HTTPException(status_code=404, detail="One or both uploaded file IDs were not found.")
+
+    before_path = Path(before_rec["stored_path"])
+    after_path = Path(after_rec["stored_path"])
+    if not before_path.exists() or not after_path.exists():
+        raise HTTPException(status_code=404, detail="Underlying log file missing from disk.")
+
+    return compare_log_files(before_path, after_path, window_size=payload.window_size)
+
+
+@app.get("/api/benchmarks")
+async def get_benchmarks_endpoint():
+    """Return quantitative evaluation metrics from evaluation_results/benchmark_metrics.csv."""
+    import pandas as pd
+    csv_path = Path("evaluation_results/benchmark_metrics.csv")
+    if not csv_path.exists():
+        return {"dataset": "production_server_large.log", "metrics": []}
+    df = pd.read_csv(csv_path)
+    return {
+        "dataset": "production_server_large.log (5,000 logs, 63 windows)",
+        "metrics": df.to_dict(orient="records"),
+    }
 
 
 class AskIncidentRequest(BaseModel):
