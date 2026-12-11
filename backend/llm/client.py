@@ -148,3 +148,60 @@ class LLMAnalyzer:
                     "Monitor downstream dependent services for degradation.",
                 ],
             )
+
+    def ask_followup(self, incident: dict, question: str) -> str:
+        """
+        Answer a follow-up question about a specific incident using its context.
+        Supports Gemini, OpenAI, and an offline heuristic fallback.
+        """
+        sample_logs_str = "\n".join(incident.get("sample_logs", [])[:12])
+        context_block = (
+            f"Incident: {incident.get('title')} ({incident.get('severity', '').upper()})\n"
+            f"Time Window: {incident.get('time_window')}\n"
+            f"Probable Root Cause: {incident.get('probable_root_cause')}\n"
+            f"Explanation: {incident.get('explanation')}\n"
+            f"Recommended Actions: {', '.join(incident.get('recommended_actions', []))}\n"
+            f"Sample Logs:\n{sample_logs_str}\n"
+        )
+        prompt = f"{context_block}\nUser Question: {question}\nProvide a concise, practical SRE answer."
+
+        if self.provider == "gemini" and self.gemini_key:
+            try:
+                import google.generativeai as genai
+                genai.configure(api_key=self.gemini_key)
+                model = genai.GenerativeModel(model_name=self.model_name or "gemini-1.5-flash")
+                return model.generate_content(prompt).text.strip()
+            except Exception:
+                pass
+
+        if self.provider == "openai" and self.openai_key:
+            try:
+                from openai import OpenAI
+                client = OpenAI(api_key=self.openai_key)
+                resp = client.chat.completions.create(
+                    model=self.model_name or "gpt-4o-mini",
+                    messages=[
+                        {"role": "system", "content": "You are a concise SRE assistant helping debug a server incident."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=0.3,
+                )
+                return resp.choices[0].message.content.strip()
+            except Exception:
+                pass
+
+        # Offline heuristic fallback
+        q = question.lower()
+        actions = incident.get("recommended_actions", [])
+        if any(k in q for k in ("fix", "solve", "remediat", "action", "do", "prevent")):
+            steps = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(actions))
+            return f"Recommended steps for '{incident.get('title')}':\n{steps}" if steps else incident.get("explanation", "")
+        if any(k in q for k in ("why", "cause", "reason", "happen")):
+            return f"Probable root cause: {incident.get('probable_root_cause')}\n\n{incident.get('explanation')}"
+        if any(k in q for k in ("trigger", "detect", "ml", "score", "z-score", "forest")):
+            return f"Detection triggers: {incident.get('detector_triggers', 'Ensemble consensus trigger.')}"
+        return (
+            f"Based on {incident.get('incident_id')} ({incident.get('time_window')}): "
+            f"{incident.get('probable_root_cause')} "
+            f"Key next step: {actions[0] if actions else 'Inspect the sample logs for failing requests.'}"
+        )

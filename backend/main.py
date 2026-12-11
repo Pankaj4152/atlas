@@ -7,6 +7,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from backend.database import (
     init_db,
@@ -19,6 +20,7 @@ from backend.database import (
 from backend.pipeline.analyzer import LogAnalysisPipeline
 from backend.pipeline.parser import parse_log_file
 from backend.pipeline.preprocessing import LogTemplateExtractor
+from backend.llm.client import LLMAnalyzer
 from backend.report_generator import generate_pdf_report
 
 UPLOAD_DIR = Path("data/uploads")
@@ -185,6 +187,36 @@ async def get_replay_events(file_id: str, limit: int = 1000):
         "filename": upload_record["original_filename"],
         "total": len(df_raw),
         "events": events,
+    }
+
+
+class AskIncidentRequest(BaseModel):
+    question: str
+
+
+@app.post("/api/reports/{report_id}/incidents/{incident_id}/ask")
+async def ask_incident_followup(report_id: str, incident_id: str, payload: AskIncidentRequest):
+    """Answer a follow-up question about a specific incident."""
+    question = payload.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    record = get_report(report_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+
+    incidents = record["report_data"].get("incidents", [])
+    incident = next((inc for inc in incidents if inc.get("incident_id") == incident_id), None)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident ID not found in report.")
+
+    analyzer = LLMAnalyzer()
+    answer = analyzer.ask_followup(incident, question)
+    return {
+        "incident_id": incident_id,
+        "question": question,
+        "answer": answer,
+        "provider": analyzer.provider,
     }
 
 

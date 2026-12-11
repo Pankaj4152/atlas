@@ -59,3 +59,14 @@ def test_upload_and_analyze_flow():
     assert replay_data["total"] == 35
     assert len(replay_data["events"]) == 35
     assert "event_id" in replay_data["events"][0]
+
+    # 7. Test Ask AI follow-up endpoint
+    inc_id = report_obj["report_data"]["incidents"][0]["incident_id"]
+    resp_ask = client.post(
+        f"/api/reports/{report_id}/incidents/{inc_id}/ask",
+        json={"question": "How do I fix this?"},
+    )
+    assert resp_ask.status_code == 200
+    ask_data = resp_ask.json()
+    assert ask_data["incident_id"] == inc_id
+    assert len(ask_data["answer"]) > 10

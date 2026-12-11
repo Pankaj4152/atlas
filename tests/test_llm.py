@@ -66,3 +66,20 @@ def test_pii_sanitizer():
     assert "<REDACTED_TOKEN>" in cleaned
     assert "<REDACTED_SECRET>" in cleaned
     assert count == 3
+
+
+def test_ask_followup_fallback():
+    analyzer = LLMAnalyzer(provider="fallback")
+    incident = {
+        "incident_id": "INC-001",
+        "title": "Database Connection Pool Exhaustion",
+        "severity": "critical",
+        "time_window": "10:03:00 to 10:04:00",
+        "probable_root_cause": "Pool saturated.",
+        "explanation": "Connections exhausted.",
+        "recommended_actions": ["Increase max_connections", "Audit leaks"],
+        "detector_triggers": "[Rule] Critical errors observed (3)",
+        "sample_logs": ["ERROR Connection pool exhausted"],
+    }
+    ans = analyzer.ask_followup(incident, "How do I fix this?")
+    assert "Increase max_connections" in ans
