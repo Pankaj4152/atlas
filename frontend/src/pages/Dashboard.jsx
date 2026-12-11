@@ -113,6 +113,15 @@ export default function DashboardPage({ reportId, reportData, onSelectIncident, 
             <span>{fileInfo.file_size_kb} KB</span>
             <span>•</span>
             <span>{fileInfo.duration_seconds}s</span>
+            {fileInfo.analysis_mode && (
+              <>
+                <span>•</span>
+                <span>
+                  {fileInfo.analysis_mode}
+                  {fileInfo.baseline_id ? ` (${fileInfo.baseline_id})` : ''}
+                </span>
+              </>
+            )}
           </div>
           <h1 className="text-xl font-semibold text-zinc-900 tracking-tight">
             {fileInfo.file_name || 'Analysis Report'}

@@ -50,5 +50,8 @@ def test_window_feature_extraction():
     
     # Feature matrix check
     matrix = get_feature_matrix(feat_df)
-    assert matrix.shape[1] == 8
+    assert matrix.shape[1] == 16
+    assert "template_entropy" in matrix.columns
+    assert "affected_services" in matrix.columns
+    assert "repeated_error_count" in matrix.columns
     assert not matrix.isnull().any().any()

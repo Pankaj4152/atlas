@@ -98,12 +98,49 @@ class LogTemplateExtractor:
 
         # Step 2: Determine rare events
         total_logs = len(df)
-        rare_event_ids = {
+        self.total_fitted_logs = total_logs
+        self.rare_event_ids = {
             eid for eid, count in self.event_counts.items()
             if (count / max(total_logs, 1)) <= self.rare_threshold
         }
-        df["is_rare_event"] = df["event_id"].isin(rare_event_ids)
+        df["is_rare_event"] = df["event_id"].isin(self.rare_event_ids)
 
+        return df
+
+    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
+        """
+        Transform unseen logs using already-fitted Drain3 templates and rarity baseline.
+        Any template never seen during baseline fitting is marked as rare.
+        """
+        if df.empty or "message" not in df.columns:
+            df = df.copy()
+            df["template"] = []
+            df["event_id"] = []
+            df["is_rare_event"] = []
+            return df
+
+        df = df.copy()
+        templates: List[str] = []
+        event_ids: List[str] = []
+        is_rare: List[bool] = []
+        rare_set = getattr(self, "rare_event_ids", set())
+
+        for msg in df["message"]:
+            cluster = self.miner.match(str(msg))
+            if cluster is not None and cluster.cluster_id in self.cluster_id_to_event_id:
+                eid = self.cluster_id_to_event_id[cluster.cluster_id]
+                tpl = self.event_id_to_template.get(eid, cluster.get_template())
+                event_ids.append(eid)
+                templates.append(tpl)
+                is_rare.append(eid in rare_set)
+            else:
+                event_ids.append("E_UNSEEN")
+                templates.append(str(msg))
+                is_rare.append(True)
+
+        df["event_id"] = event_ids
+        df["template"] = templates
+        df["is_rare_event"] = is_rare
         return df
 
     def get_template_catalog(self) -> pd.DataFrame:

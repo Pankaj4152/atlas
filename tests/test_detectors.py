@@ -61,3 +61,13 @@ def test_ensemble_detector(sample_feature_df):
     crit_rows = res[res["critical_count"] > 0]
     assert (crit_rows["severity"] == "CRITICAL").all()
     assert (crit_rows["is_anomaly"] == True).all()
+
+
+def test_weighted_and_baseline_fit_predict(sample_feature_df):
+    healthy = sample_feature_df[sample_feature_df["critical_count"] == 0]
+    ens = EnsembleDetector(strategy="weighted")
+    ens.fit(healthy)
+    res = ens.detect(sample_feature_df)
+    assert "agreement_score" in res.columns
+    crit_rows = res[res["critical_count"] > 0]
+    assert (crit_rows["is_anomaly"] == True).all()

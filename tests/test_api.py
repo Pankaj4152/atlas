@@ -74,3 +74,19 @@ def test_upload_and_analyze_flow():
     # 8. Test invalid window_size validation
     resp_bad_win = client.post(f"/api/analyze/{file_id}?window_size=invalid")
     assert resp_bad_win.status_code == 400
+
+    # 9. Test baseline model creation, listing, and baseline-mode analysis
+    resp_base = client.post(
+        "/api/baselines",
+        json={"file_id": file_id, "name": "test-baseline", "window_size": "1min"},
+    )
+    assert resp_base.status_code == 200
+    baseline_id = resp_base.json()["baseline"]["baseline_id"]
+
+    resp_list_base = client.get("/api/baselines")
+    assert resp_list_base.status_code == 200
+    assert any(b["baseline_id"] == baseline_id for b in resp_list_base.json()["baselines"])
+
+    resp_base_analyze = client.post(f"/api/analyze/{file_id}?baseline_id={baseline_id}")
+    assert resp_base_analyze.status_code == 200
+    assert resp_base_analyze.json()["report"]["file_info"]["analysis_mode"] == "baseline"

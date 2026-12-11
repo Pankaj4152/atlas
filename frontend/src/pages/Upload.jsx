@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Upload, FileText, ArrowRight, Loader2, AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Upload, FileText, ArrowRight, Loader2, AlertCircle, X, Database } from 'lucide-react';
 
 const WINDOW_OPTIONS = [
   { value: '30s', label: '30 seconds' },
@@ -10,9 +10,26 @@ const WINDOW_OPTIONS = [
 export default function UploadPage({ onAnalysisComplete }) {
   const [file, setFile] = useState(null);
   const [windowSize, setWindowSize] = useState('1min');
+  const [baselines, setBaselines] = useState([]);
+  const [selectedBaseline, setSelectedBaseline] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isSavingBaseline, setIsSavingBaseline] = useState(false);
+  const [statusMessage, setStatusMessage] = useState(null);
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/baselines')
+      .then((res) => (res.ok ? res.json() : { baselines: [] }))
+      .then((data) => {
+        if (active) setBaselines(data.baselines || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleDrop = (e) => {
     e.preventDefault();
@@ -20,6 +37,7 @@ export default function UploadPage({ onAnalysisComplete }) {
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       setFile(e.dataTransfer.files[0]);
       setError(null);
+      setStatusMessage(null);
     }
   };
 
@@ -27,35 +45,35 @@ export default function UploadPage({ onAnalysisComplete }) {
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0]);
       setError(null);
+      setStatusMessage(null);
     }
+  };
+
+  const uploadFileOnly = async (targetFile) => {
+    const formData = new FormData();
+    formData.append('file', targetFile);
+    const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
+    if (!uploadRes.ok) {
+      const errBody = await uploadRes.json().catch(() => ({}));
+      throw new Error(errBody.detail || 'Failed to upload log file.');
+    }
+    const uploadData = await uploadRes.json();
+    return uploadData.file.file_id;
   };
 
   const uploadAndAnalyze = async (targetFile) => {
     setIsAnalyzing(true);
     setError(null);
+    setStatusMessage(null);
 
     try {
-      const formData = new FormData();
-      formData.append('file', targetFile);
+      const fileId = await uploadFileOnly(targetFile);
+      const params = new URLSearchParams({ window_size: windowSize });
+      if (selectedBaseline) params.set('baseline_id', selectedBaseline);
 
-      const uploadRes = await fetch('/api/upload', {
+      const analyzeRes = await fetch(`/api/analyze/${fileId}?${params.toString()}`, {
         method: 'POST',
-        body: formData,
       });
-
-      if (!uploadRes.ok) {
-        const errBody = await uploadRes.json().catch(() => ({}));
-        throw new Error(errBody.detail || 'Failed to upload log file.');
-      }
-
-      const uploadData = await uploadRes.json();
-      const fileId = uploadData.file.file_id;
-
-      const analyzeRes = await fetch(
-        `/api/analyze/${fileId}?window_size=${encodeURIComponent(windowSize)}`,
-        { method: 'POST' }
-      );
-
       if (!analyzeRes.ok) {
         const errBody = await analyzeRes.json().catch(() => ({}));
         throw new Error(errBody.detail || 'Analysis pipeline failed.');
@@ -67,6 +85,40 @@ export default function UploadPage({ onAnalysisComplete }) {
       setError(err.message || 'An unexpected error occurred.');
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  const handleSaveAsBaseline = async () => {
+    if (!file) return;
+    setIsSavingBaseline(true);
+    setError(null);
+    setStatusMessage(null);
+
+    try {
+      const fileId = await uploadFileOnly(file);
+      const res = await fetch('/api/baselines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_id: fileId,
+          name: file.name,
+          window_size: windowSize,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || 'Failed to train baseline model.');
+      }
+      const data = await res.json();
+      setBaselines((prev) => [data.baseline, ...prev]);
+      setSelectedBaseline(data.baseline.baseline_id);
+      setStatusMessage(
+        `Saved baseline "${data.baseline.name}" (${data.baseline.baseline_id}, ${data.baseline.total_windows} windows).`
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to save baseline model.');
+    } finally {
+      setIsSavingBaseline(false);
     }
   };
 
@@ -142,7 +194,7 @@ export default function UploadPage({ onAnalysisComplete }) {
             </label>
           </p>
           <p className="text-xs text-zinc-500 mt-1">
-            Supports .log, .txt, and .csv (standard server logs, HDFS, BGL, syslog)
+            Supports .log, .txt, and .csv (standard, HDFS, BGL, Apache/Nginx, syslog, JSON lines)
           </p>
 
           {file && (
@@ -171,28 +223,68 @@ export default function UploadPage({ onAnalysisComplete }) {
           </div>
         )}
 
+        {statusMessage && (
+          <div className="mt-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+            {statusMessage}
+          </div>
+        )}
+
         {/* Controls Footer */}
-        <div className="mt-5 pt-5 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <label htmlFor="window-size" className="text-xs font-medium text-zinc-600">
-              Time window
-            </label>
-            <select
-              id="window-size"
-              value={windowSize}
-              onChange={(e) => setWindowSize(e.target.value)}
-              disabled={isAnalyzing}
-              className="text-xs bg-zinc-50 border border-zinc-200 rounded-md px-2.5 py-1.5 text-zinc-800 focus:outline-none focus:border-zinc-400"
-            >
-              {WINDOW_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+        <div className="mt-5 pt-5 border-t border-zinc-100 space-y-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <label htmlFor="window-size" className="text-xs font-medium text-zinc-600">
+                Time window
+              </label>
+              <select
+                id="window-size"
+                value={windowSize}
+                onChange={(e) => setWindowSize(e.target.value)}
+                disabled={isAnalyzing || Boolean(selectedBaseline)}
+                className="text-xs bg-zinc-50 border border-zinc-200 rounded-md px-2.5 py-1.5 text-zinc-800 focus:outline-none focus:border-zinc-400 disabled:opacity-60"
+              >
+                {WINDOW_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="baseline-mode" className="text-xs font-medium text-zinc-600">
+                ML mode
+              </label>
+              <select
+                id="baseline-mode"
+                value={selectedBaseline}
+                onChange={(e) => setSelectedBaseline(e.target.value)}
+                disabled={isAnalyzing}
+                className="text-xs bg-zinc-50 border border-zinc-200 rounded-md px-2.5 py-1.5 text-zinc-800 focus:outline-none focus:border-zinc-400"
+              >
+                <option value="">Retrospective (fit on uploaded file)</option>
+                {baselines.map((b) => (
+                  <option key={b.baseline_id} value={b.baseline_id}>
+                    Baseline: {b.name} ({b.window_size})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            {file && (
+              <button
+                type="button"
+                onClick={handleSaveAsBaseline}
+                disabled={isAnalyzing || isSavingBaseline}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium text-zinc-700 hover:bg-zinc-100 border border-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Database className="w-3.5 h-3.5 text-zinc-500" />
+                <span>{isSavingBaseline ? 'Training...' : 'Save as baseline'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleLoadSample}
@@ -238,7 +330,7 @@ export default function UploadPage({ onAnalysisComplete }) {
           <div className="font-mono text-zinc-400 mb-1">02 / Detect</div>
           <div className="font-medium text-zinc-900">Ensemble Scoring</div>
           <p className="text-zinc-500 mt-1 leading-relaxed">
-            Combines Rule thresholds, Z-Score spikes, and Isolation Forest outlier detection.
+            Supports retrospective outlier detection or pre-trained healthy baseline inference.
           </p>
         </div>
 

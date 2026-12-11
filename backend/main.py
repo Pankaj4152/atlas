@@ -21,6 +21,11 @@ from backend.pipeline.analyzer import LogAnalysisPipeline
 from backend.pipeline.parser import parse_log_file
 from backend.pipeline.preprocessing import LogTemplateExtractor
 from backend.llm.client import LLMAnalyzer
+from backend.services.baseline_service import (
+    create_baseline_model,
+    list_baselines,
+    load_baseline_bundle,
+)
 from backend.report_generator import generate_pdf_report
 
 UPLOAD_DIR = Path("data/uploads")
@@ -105,13 +110,24 @@ async def upload_log_file(file: UploadFile = File(...)):
 
 
 @app.post("/api/analyze/{file_id}")
-async def analyze_uploaded_file(file_id: str, window_size: Optional[str] = "1min"):
+async def analyze_uploaded_file(
+    file_id: str,
+    window_size: Optional[str] = "1min",
+    baseline_id: Optional[str] = None,
+):
     """Run full anomaly detection and LLM diagnostic pipeline on uploaded file."""
     if window_size not in ALLOWED_WINDOWS:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid window_size '{window_size}'. Allowed: {sorted(ALLOWED_WINDOWS)}",
         )
+
+    baseline_bundle = None
+    if baseline_id:
+        baseline_bundle = load_baseline_bundle(baseline_id)
+        if not baseline_bundle:
+            raise HTTPException(status_code=404, detail="Baseline ID not found.")
+        window_size = baseline_bundle.get("window_size", window_size)
 
     upload_record = get_upload(file_id)
     if not upload_record:
@@ -122,7 +138,7 @@ async def analyze_uploaded_file(file_id: str, window_size: Optional[str] = "1min
         raise HTTPException(status_code=404, detail="Underlying log file missing from disk.")
 
     pipeline = LogAnalysisPipeline(window_size=window_size)
-    report_data = pipeline.analyze_file(file_path)
+    report_data = pipeline.analyze_file(file_path, baseline_bundle=baseline_bundle)
 
     # Save completed report in database
     report_id = f"REP-{uuid.uuid4().hex[:8]}"
@@ -212,6 +228,45 @@ async def get_replay_events(file_id: str, limit: int = 1000):
     }
 
 
+class CreateBaselineRequest(BaseModel):
+    file_id: str
+    name: str
+    window_size: str = "1min"
+
+
+@app.post("/api/baselines")
+async def create_baseline_endpoint(payload: CreateBaselineRequest):
+    """Train and persist a healthy baseline model from an uploaded log file."""
+    if payload.window_size not in ALLOWED_WINDOWS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid window_size '{payload.window_size}'. Allowed: {sorted(ALLOWED_WINDOWS)}",
+        )
+    upload_record = get_upload(payload.file_id)
+    if not upload_record:
+        raise HTTPException(status_code=404, detail="Uploaded file ID not found.")
+
+    file_path = Path(upload_record["stored_path"])
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Underlying log file missing from disk.")
+
+    try:
+        meta = create_baseline_model(
+            file_path=file_path,
+            name=payload.name.strip() or upload_record["original_filename"],
+            window_size=payload.window_size,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"status": "success", "baseline": meta}
+
+
+@app.get("/api/baselines")
+async def list_baselines_endpoint():
+    """List saved baseline models."""
+    return {"baselines": list_baselines()}
+
+
 class AskIncidentRequest(BaseModel):
     question: str
 
@@ -244,7 +299,7 @@ async def ask_incident_followup(report_id: str, incident_id: str, payload: AskIn
 
 # Serve React production build if available (single unified Render deployment)
 FRONTEND_DIST = Path("frontend/dist")
-if FRONTEND_DIST.exists():
+if (FRONTEND_DIST / "assets").exists() and (FRONTEND_DIST / "index.html").exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
     @app.get("/{full_path:path}")

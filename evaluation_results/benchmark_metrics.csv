@@ -1,5 +1,8 @@
-Model,Precision,Recall,F1-Score,False Positive Rate,Latency (ms),True Positives,False Positives,False Negatives
-Rule-Based (Baseline),0.25,1.0,0.4,37.5%,1.87,7,21,0
-Z-Score (Statistical),0.875,1.0,0.9333,1.8%,1.08,7,1,0
-Isolation Forest (ML),1.0,0.1429,0.25,0.0%,83.56,1,0,6
-Hybrid Ensemble (Proposed),1.0,1.0,1.0,0.0%,90.09,7,0,0
+Model,Precision,Recall,F1-Score,False Positive Rate,Latency (ms),TP,FP,FN,TN
+Rule-Based (Baseline),0.25,1.0,0.4,37.5%,6.65,7,21,0,35
+Z-Score (Statistical),0.875,1.0,0.9333,1.8%,3.78,7,1,0,55
+Isolation Forest (All Features),1.0,0.1429,0.25,0.0%,457.03,1,0,6,56
+Isolation Forest (No Drain3 Ablation),1.0,0.1429,0.25,0.0%,864.71,1,0,6,56
+Hybrid Consensus Ensemble,1.0,1.0,1.0,0.0%,874.87,7,0,0,56
+Hybrid Weighted Ensemble (0.3/0.3/0.4),1.0,1.0,1.0,0.0%,863.84,7,0,0,56
+Baseline-Trained Ensemble (Last 60% Split),0.8,1.0,0.8889,2.9%,161.43,4,1,0,33

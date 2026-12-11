@@ -43,6 +43,7 @@ class LogAnalysisPipeline:
         self,
         file_path: Union[str, Path],
         output_json_path: Optional[Union[str, Path]] = None,
+        baseline_bundle: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Run end-to-end analysis on an uploaded log file.
@@ -79,14 +80,31 @@ class LogAnalysisPipeline:
             }
 
         # Step 2: Extract templates and flag rare events
-        df_templated = self.extractor.fit_transform(df_raw)
-        template_catalog = self.extractor.get_template_catalog()
+        known_templates = None
+        if baseline_bundle is not None:
+            extractor = baseline_bundle["extractor"]
+            detector = baseline_bundle["detector"]
+            known_templates = baseline_bundle.get("known_templates")
+            df_templated = extractor.transform(df_raw)
+            template_catalog = extractor.get_template_catalog()
+            analysis_mode = "baseline"
+            baseline_id = baseline_bundle.get("baseline_id")
+        else:
+            df_templated = self.extractor.fit_transform(df_raw)
+            template_catalog = self.extractor.get_template_catalog()
+            detector = self.detector
+            analysis_mode = "retrospective"
+            baseline_id = None
 
         # Step 3: Extract time-window features
-        feature_df = extract_window_features(df_templated, window_size=self.window_size)
+        feature_df = extract_window_features(
+            df_templated,
+            window_size=self.window_size,
+            known_templates=known_templates,
+        )
 
         # Step 4: Run ensemble anomaly detection
-        detected_df = self.detector.detect(feature_df)
+        detected_df = detector.detect(feature_df)
 
         # Step 5: Compile anomalous contexts and query LLM
         anomaly_contexts = build_anomaly_contexts(
@@ -222,6 +240,8 @@ class LogAnalysisPipeline:
                 "file_size_kb": round(path.stat().st_size / 1024, 2),
                 "analyzed_at": datetime.now().isoformat(),
                 "duration_seconds": duration_sec,
+                "analysis_mode": analysis_mode,
+                "baseline_id": baseline_id,
             },
             "parsing_quality": parsing_quality,
             "llm_telemetry": {
