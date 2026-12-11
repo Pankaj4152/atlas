@@ -37,21 +37,33 @@ class LLMAnalyzer:
 
     def analyze(self, ctx: AnomalyContext) -> LLMAnalysisResult:
         """Analyze an anomaly context and return validated LLMAnalysisResult."""
+        fallback_reason: Optional[str] = None
+
         if self.provider == "gemini" and self.gemini_key:
             try:
-                return self._analyze_gemini(ctx)
+                res = self._analyze_gemini(ctx)
+                res.diagnosis_source = "gemini"
+                res.fallback_reason = None
+                return res
             except Exception as e:
-                # Log error and gracefully drop to fallback
-                pass
+                fallback_reason = f"gemini error: {type(e).__name__}"
 
         if self.provider == "openai" and self.openai_key:
             try:
-                return self._analyze_openai(ctx)
+                res = self._analyze_openai(ctx)
+                res.diagnosis_source = "openai"
+                res.fallback_reason = None
+                return res
             except Exception as e:
-                pass
+                fallback_reason = f"openai error: {type(e).__name__}"
 
-        # If no keys or external call fails, use intelligent offline fallback
-        return self._heuristic_fallback(ctx)
+        if fallback_reason is None and self.provider == "fallback":
+            fallback_reason = "No external LLM API key configured (offline heuristic mode)"
+
+        res = self._heuristic_fallback(ctx)
+        res.diagnosis_source = "fallback"
+        res.fallback_reason = fallback_reason
+        return res
 
     def _analyze_gemini(self, ctx: AnomalyContext) -> LLMAnalysisResult:
         """Call Google Gemini API."""

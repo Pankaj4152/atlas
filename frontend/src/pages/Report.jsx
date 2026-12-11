@@ -92,6 +92,17 @@ export default function ReportPage({ incident, reportId, onBack }) {
           <span className="text-xs text-zinc-500 capitalize">
             Confidence: <strong className="font-medium text-zinc-800">{incident.confidence}</strong>
           </span>
+          {incident.diagnosis_source && (
+            <>
+              <span className="text-zinc-300">•</span>
+              <span
+                title={incident.fallback_reason || undefined}
+                className="px-2 py-0.5 rounded text-[11px] font-mono bg-zinc-100 text-zinc-700 border border-zinc-200"
+              >
+                Source: {incident.diagnosis_source}
+              </span>
+            </>
+          )}
         </div>
 
         <h1 className="text-xl sm:text-2xl font-semibold text-zinc-900 tracking-tight">

@@ -70,3 +70,7 @@ def test_upload_and_analyze_flow():
     ask_data = resp_ask.json()
     assert ask_data["incident_id"] == inc_id
     assert len(ask_data["answer"]) > 10
+
+    # 8. Test invalid window_size validation
+    resp_bad_win = client.post(f"/api/analyze/{file_id}?window_size=invalid")
+    assert resp_bad_win.status_code == 400

@@ -25,6 +25,8 @@ from backend.report_generator import generate_pdf_report
 
 UPLOAD_DIR = Path("data/uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+ALLOWED_WINDOWS = {"30s", "1min", "5min", "10min", "15min"}
 
 # Initialize SQLite database
 init_db()
@@ -57,8 +59,9 @@ def health_check():
 @app.post("/api/upload")
 async def upload_log_file(file: UploadFile = File(...)):
     """Upload a .log, .txt, or .csv server log file."""
+    safe_name = Path(file.filename or "upload.log").name
     allowed_extensions = {".log", ".txt", ".csv"}
-    ext = Path(file.filename).suffix.lower()
+    ext = Path(safe_name).suffix.lower()
     if ext not in allowed_extensions:
         raise HTTPException(
             status_code=400,
@@ -66,17 +69,30 @@ async def upload_log_file(file: UploadFile = File(...)):
         )
 
     file_id = str(uuid.uuid4())[:8]
-    saved_filename = f"{file_id}_{file.filename}"
+    saved_filename = f"{file_id}_{safe_name}"
     file_path = UPLOAD_DIR / saved_filename
 
-    # Save to disk
+    # Save to disk with size limit check
+    total_bytes = 0
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > MAX_UPLOAD_BYTES:
+                buffer.close()
+                file_path.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                )
+            buffer.write(chunk)
 
-    file_size_kb = round(file_path.stat().st_size / 1024, 2)
+    file_size_kb = round(total_bytes / 1024, 2)
     record = save_upload(
         file_id=file_id,
-        original_filename=file.filename,
+        original_filename=safe_name,
         stored_path=str(file_path),
         file_size_kb=file_size_kb,
     )
@@ -91,6 +107,12 @@ async def upload_log_file(file: UploadFile = File(...)):
 @app.post("/api/analyze/{file_id}")
 async def analyze_uploaded_file(file_id: str, window_size: Optional[str] = "1min"):
     """Run full anomaly detection and LLM diagnostic pipeline on uploaded file."""
+    if window_size not in ALLOWED_WINDOWS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid window_size '{window_size}'. Allowed: {sorted(ALLOWED_WINDOWS)}",
+        )
+
     upload_record = get_upload(file_id)
     if not upload_record:
         raise HTTPException(status_code=404, detail="Uploaded file ID not found.")

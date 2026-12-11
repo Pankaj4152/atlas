@@ -27,5 +27,15 @@ def test_full_pipeline_analysis():
 
     incident = report["incidents"][0]
     assert incident["severity"] == "critical"
+    assert incident["diagnosis_source"] in ("gemini", "openai", "fallback")
     assert len(incident["recommended_actions"]) >= 3
     assert len(incident["sample_logs"]) > 0
+
+
+def test_configurable_window_size_propagates():
+    sample_file = Path("sample_logs/sample_server.log")
+    pipeline = LogAnalysisPipeline(window_size="5min")
+    report = pipeline.analyze_file(sample_file)
+    # 10:00 to 10:04 fits inside one 5-minute window
+    assert report["summary"]["total_windows"] == 1
+    assert report["incidents"][0]["time_window"].endswith("10:05:00")

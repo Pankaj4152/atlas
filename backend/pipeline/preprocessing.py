@@ -84,16 +84,17 @@ class LogTemplateExtractor:
             if cluster_id not in self.cluster_id_to_event_id:
                 eid = f"E{len(self.cluster_id_to_event_id) + 1:03d}"
                 self.cluster_id_to_event_id[cluster_id] = eid
-                self.event_id_to_template[eid] = template_str
             else:
                 eid = self.cluster_id_to_event_id[cluster_id]
 
-            templates.append(template_str)
+            # Always update to the latest evolved Drain3 template for this cluster
+            self.event_id_to_template[eid] = template_str
+
             event_ids.append(eid)
             self.event_counts[eid] = self.event_counts.get(eid, 0) + 1
 
-        df["template"] = templates
         df["event_id"] = event_ids
+        df["template"] = df["event_id"].map(self.event_id_to_template)
 
         # Step 2: Determine rare events
         total_logs = len(df)

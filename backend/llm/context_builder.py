@@ -13,7 +13,8 @@ from backend.llm.sanitizer import sanitize_logs
 def build_anomaly_contexts(
     df_raw: pd.DataFrame,
     detected_df: pd.DataFrame,
-    max_sample_logs: int = 15
+    max_sample_logs: int = 15,
+    window_size: str = "1min",
 ) -> List[AnomalyContext]:
     """
     Takes the parsed raw logs and the ensemble detector results.
@@ -25,11 +26,11 @@ def build_anomaly_contexts(
         return contexts
 
     anomaly_windows = detected_df[detected_df["is_anomaly"]].copy()
+    window_delta = pd.Timedelta(window_size)
 
     for idx, row in anomaly_windows.iterrows():
         win_start = pd.to_datetime(row["window_start"])
-        # Standard window is 1 minute
-        win_end = win_start + pd.Timedelta(minutes=1)
+        win_end = win_start + window_delta
 
         # Slice relevant raw logs within this window
         mask = (df_raw["timestamp"] >= win_start) & (df_raw["timestamp"] < win_end)
@@ -48,7 +49,7 @@ def build_anomaly_contexts(
             top_templates = window_logs["template"].value_counts().head(5).index.tolist()
 
         # Redact PII and secrets before passing logs to LLM
-        sanitized_logs, _ = sanitize_logs(sample_logs)
+        sanitized_logs, redaction_count = sanitize_logs(sample_logs)
 
         incident_id = f"INC-{len(contexts) + 1:03d}"
         time_str = f"{win_start.strftime('%Y-%m-%d %H:%M:%S')} to {win_end.strftime('%H:%M:%S')}"
@@ -64,6 +65,7 @@ def build_anomaly_contexts(
             detector_summary=str(row.get("anomaly_summary", "")),
             top_templates=top_templates,
             sample_raw_logs=sanitized_logs,
+            redaction_count=redaction_count,
         )
         contexts.append(context)
 

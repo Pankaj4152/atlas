@@ -87,22 +87,17 @@ class LogAnalysisPipeline:
         detected_df = self.detector.detect(feature_df)
 
         # Step 5: Compile anomalous contexts and query LLM
-        anomaly_contexts = build_anomaly_contexts(df_templated, detected_df)
+        anomaly_contexts = build_anomaly_contexts(
+            df_templated,
+            detected_df,
+            window_size=self.window_size,
+        )
         incidents = []
         total_llm_chars = 0
         total_pii_redacted = 0
 
         for ctx in anomaly_contexts:
-            _, redactions = sanitize_logs(ctx.sample_raw_logs)
-            # Count redactions from raw window logs before sanitization by checking markers
-            redacted_markers = sum(
-                line.count("<REDACTED_EMAIL>")
-                + line.count("<REDACTED_TOKEN>")
-                + line.count("<REDACTED_JWT>")
-                + line.count("<REDACTED_SECRET>")
-                for line in ctx.sample_raw_logs
-            )
-            total_pii_redacted += redacted_markers + redactions
+            total_pii_redacted += ctx.redaction_count
             total_llm_chars += sum(len(line) for line in ctx.sample_raw_logs) + len(ctx.detector_summary) + 250
 
             llm_result = self.llm_analyzer.analyze(ctx)
@@ -112,6 +107,8 @@ class LogAnalysisPipeline:
                 "title": llm_result.title,
                 "severity": llm_result.severity,
                 "confidence": llm_result.confidence,
+                "diagnosis_source": llm_result.diagnosis_source,
+                "fallback_reason": llm_result.fallback_reason,
                 "probable_root_cause": llm_result.probable_root_cause,
                 "explanation": llm_result.explanation,
                 "recommended_actions": llm_result.recommended_actions,

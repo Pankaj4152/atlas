@@ -253,12 +253,12 @@ export default function ReplayPage() {
               {isAnomalyActive ? (
                 <>
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Anomaly detected in sliding window ({recentErrors} errors/crit)</span>
+                  <span>Heuristic alert (last 10 events): {recentErrors} errors/critical</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>No significant anomalies detected</span>
+                  <span>Heuristic preview: normal</span>
                 </>
               )}
             </div>

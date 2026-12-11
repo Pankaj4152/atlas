@@ -18,6 +18,7 @@ class AnomalyContext(BaseModel):
     detector_summary: str
     top_templates: List[str]
     sample_raw_logs: List[str]
+    redaction_count: int = 0
 
 
 class LLMAnalysisResult(BaseModel):
@@ -37,4 +38,12 @@ class LLMAnalysisResult(BaseModel):
     )
     recommended_actions: List[str] = Field(
         description="Concrete, actionable troubleshooting steps"
+    )
+    diagnosis_source: str = Field(
+        default="fallback",
+        description="Provider that generated the diagnosis (gemini, openai, or fallback)",
+    )
+    fallback_reason: Optional[str] = Field(
+        default=None,
+        description="Reason why heuristic fallback was used, if applicable",
     )

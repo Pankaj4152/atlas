@@ -120,6 +120,8 @@ def run_evaluation_benchmark(log_file_path: str = "sample_logs/production_server
 {eval_df[['Model', 'Precision', 'Recall', 'F1-Score', 'False Positive Rate', 'Latency (ms)']].to_markdown(index=False)}
 
 ## Key Academic Insights
+> **Note:** Ground truth in this script is derived from injected failure intervals in the synthetic `production_server_large.log` dataset; metrics on unseen real-world logs (e.g., HDFS/BGL) depend on independent dataset labels.
+
 1. **Rule-Based Baseline**: Fast but rigid; suffers from false positives when operational thresholds fluctuate.
 2. **Z-Score (Statistical)**: Effective on volume spikes, but blind to subtle multi-variable interactions (e.g. low volume with rare templates).
 3. **Isolation Forest (ML)**: Isolates non-linear multidimensional outliers in feature space without requiring prior thresholds.
